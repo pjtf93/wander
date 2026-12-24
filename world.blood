@@ -1,0 +1,236 @@
+/// The island: seeded terrain, relic shrines and lore stones. Pure, so tests can walk it.
+namespace wander
+
+pub const SIZE: i64 = 128
+pub const RELICS: u64 = 5
+pub const STONES: u64 = 8
+
+@derive(Copy, Eq)
+pub enum Ground { Deep, Shallow, Sand, Grass, Forest, Desert, Snow, Rock, Ruin }
+
+@derive(Copy, Eq)
+pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed }
+
+@derive(Copy, Eq)
+pub struct Spot { pub x: i64, pub y: i64 }
+
+pub struct World {
+    pub seed: u64
+    pub ground: Vec<Ground>
+    pub props: Vec<Prop>
+    pub spawn: Spot
+    pub relics: Vec<Spot>
+    pub stones: Vec<Spot>
+}
+
+/// A well-mixed 64-bit hash of a cell; `salt` separates independent uses.
+@overflow(wrap)
+pub fn hash(x: i64, y: i64, salt: u64) -> u64 {
+    let ux = (x + 4096).to_u64()
+    let uy = (y + 4096).to_u64()
+    let h = salt * 0x9E3779B97F4A7C15 + ux * 0xBF58476D1CE4E5B9 + uy * 0x94D049BB133111EB
+    h = (h ^ (h >> 30)) * 0xBF58476D1CE4E5B9
+    h = (h ^ (h >> 27)) * 0x94D049BB133111EB
+    h ^ (h >> 31)
+}
+
+priv fn unit(x: i64, y: i64, salt: u64) -> f64 { (hash(x, y, salt) % 65536).to_f64() / 65536.0 }
+
+priv fn smooth(t: f64) -> f64 { t * t * (3.0 - 2.0 * t) }
+
+/// Value noise in 0..1 with one lattice point every `cell` tiles.
+priv fn noise(x: i64, y: i64, cell: i64, salt: u64) -> f64 {
+    let cx = x / cell
+    let cy = y / cell
+    let tx = smooth((x % cell).to_f64() / cell.to_f64())
+    let ty = smooth((y % cell).to_f64() / cell.to_f64())
+    let a = unit(cx, cy, salt)
+    let b = unit(cx + 1, cy, salt)
+    let c = unit(cx, cy + 1, salt)
+    let d = unit(cx + 1, cy + 1, salt)
+    let top = a + (b - a) * tx
+    let low = c + (d - c) * tx
+    top + (low - top) * ty
+}
+
+priv fn layered(x: i64, y: i64, cell: i64, salt: u64) -> f64 {
+    noise(x, y, cell, salt) * 0.6 + noise(x, y, cell / 2, salt + 1) * 0.28 + noise(x, y, cell / 4, salt + 2) * 0.12
+}
+
+pub fn inside(x: i64, y: i64) -> bool { x >= 0 && y >= 0 && x < SIZE && y < SIZE }
+
+pub fn at(x: i64, y: i64) -> u64 { (y * SIZE + x).to_u64() }
+
+pub fn World.ground_at(w: World, x: i64, y: i64) -> Ground {
+    if inside(x, y) { w.ground[at(x, y)] } else { .Deep }
+}
+
+pub fn World.prop_at(w: World, x: i64, y: i64) -> Prop {
+    if inside(x, y) { w.props[at(x, y)] } else { .Nothing }
+}
+
+pub fn World.walkable(w: World, x: i64, y: i64) -> bool {
+    if !inside(x, y) { return false }
+    let ground_ok = match w.ground[at(x, y)] { .Deep | .Shallow | .Rock => false, _ => true }
+    let prop_ok = match w.props[at(x, y)] { .Nothing | .Flower | .Reed => true, _ => false }
+    ground_ok && prop_ok
+}
+
+priv fn ground_for(x: i64, y: i64, seed: u64) -> Ground {
+    let half = SIZE.to_f64() / 2.0
+    let dx = (x.to_f64() - half) / half
+    let dy = (y.to_f64() - half) / half
+    let edge = dx * dx + dy * dy
+    let height = layered(x, y, 28, seed + 10) + 0.22 - edge * 0.55
+    if height < 0.24 { return .Deep }
+    if height < 0.31 { return .Shallow }
+    if height < 0.36 { return .Sand }
+    if noise(x, y, 11, seed + 40) * 0.7 + noise(x, y, 5, seed + 41) * 0.3 > 0.76 { return .Rock }
+    // North is cold, south is hot; noise bends the borders.
+    let heat = y.to_f64() / SIZE.to_f64() + (layered(x, y, 24, seed + 20) - 0.5) * 0.7
+    if heat < 0.34 { return .Snow }
+    let wet = layered(x, y, 22, seed + 30)
+    if heat > 0.62 && wet < 0.56 { return .Desert }
+    if wet > 0.5 { .Forest } else { .Grass }
+}
+
+priv fn prop_for(g: Ground, x: i64, y: i64, seed: u64) -> Prop {
+    let roll = hash(x, y, seed + 50) % 100
+    match g {
+        .Forest => if roll < 27 { .Oak } else if roll < 31 { .Flower } else { .Nothing },
+        .Grass => if roll < 4 { .Oak } else if roll < 12 { .Flower } else if roll < 13 { .Boulder } else { .Nothing },
+        .Snow => if roll < 14 { .Pine } else if roll < 16 { .Boulder } else { .Nothing },
+        .Desert => if roll < 6 { .Cactus } else if roll < 8 { .Boulder } else { .Nothing },
+        .Sand => if roll < 5 { .Reed } else { .Nothing },
+        _ => .Nothing,
+    }
+}
+
+/// Every tile that can be walked to from `from`.
+pub fn World.reachable(w: World, from: Spot) -> Vec<bool> {
+    let seen: Vec<bool> = [false for _ in 0..(SIZE * SIZE).to_u64()]
+    if !w.walkable(from.x, from.y) { return seen }
+    let queue: Vec<Spot> = [from]
+    seen[at(from.x, from.y)] = true
+    let head: u64 = 0
+    while head < queue.len() {
+        let c = queue[head]
+        head += 1
+        for i in 0..4 {
+            let n = Spot { x: c.x + STEP_X[i], y: c.y + STEP_Y[i] }
+            if w.walkable(n.x, n.y) && !seen[at(n.x, n.y)] {
+                seen[at(n.x, n.y)] = true
+                queue.push(n)
+            }
+        }
+    }
+    seen
+}
+
+const STEP_X: [i64; 4] = [1, -1, 0, 0]
+const STEP_Y: [i64; 4] = [0, 0, 1, -1]
+
+pub fn distance2(a: Spot, b: Spot) -> i64 { (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) }
+
+/// The tile nearest the middle of the island's largest walkable region.
+priv fn choose_spawn(w: World) -> Spot {
+    let middle = Spot { x: SIZE / 2, y: SIZE / 2 }
+    let taken: Vec<bool> = [false for _ in 0..(SIZE * SIZE).to_u64()]
+    let best = middle
+    let best_size: u64 = 0
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            if taken[at(x, y)] || !w.walkable(x, y) { continue }
+            let area = w.reachable(Spot { x, y })
+            let size: u64 = 0
+            let near = Spot { x, y }
+            for ry in 0..SIZE {
+                for rx in 0..SIZE {
+                    if !area[at(rx, ry)] { continue }
+                    taken[at(rx, ry)] = true
+                    size += 1
+                    let here = Spot { x: rx, y: ry }
+                    if distance2(here, middle) < distance2(near, middle) { near = here }
+                }
+            }
+            if size > best_size { best = near; best_size = size }
+        }
+    }
+    best
+}
+
+/// Clears a 5 by 5 floor. Its open outer ring means it can never cut a path in two.
+priv fn stamp_floor(mut w: World, c: Spot, pillars: bool) {
+    for dy in -2i64..3 {
+        for dx in -2i64..3 {
+            if !inside(c.x + dx, c.y + dy) { continue }
+            let i = at(c.x + dx, c.y + dy)
+            w.ground[i] = .Ruin
+            let corner = dx * dx == 1 && dy * dy == 1
+            w.props[i] = if pillars && corner { .Pillar } else { .Nothing }
+        }
+    }
+}
+
+/// Of many random reachable tiles, the one farthest from everything in `avoid`.
+priv fn far_spot(w: World, open: Vec<bool>, avoid: Vec<Spot>, salt: u64, tries: i64, clear: bool) -> Option<Spot> {
+    let best: Option<Spot> = .None
+    let best_d: i64 = 0
+    for t in 0..tries {
+        let h = hash(t, 7, salt)
+        let c = Spot { x: 4 + (h % 120).to_i64(), y: 4 + ((h >> 20) % 120).to_i64() }
+        if !open[at(c.x, c.y)] { continue }
+        if clear && !all_clear(w, c) { continue }
+        let near: i64 = SIZE * SIZE * 4
+        for a in avoid { near = std.num.min(near, distance2(a, c)) }
+        if near > best_d { best = .Some(c); best_d = near }
+    }
+    best
+}
+
+/// True when a blocking stone on `c` leaves an open ring to walk around it.
+priv fn all_clear(w: World, c: Spot) -> bool {
+    for dy in -1i64..2 {
+        for dx in -1i64..2 { if !w.walkable(c.x + dx, c.y + dy) { return false } }
+    }
+    true
+}
+
+pub fn World.generate(seed: u64) -> World {
+    let ground: Vec<Ground> = []
+    let props: Vec<Prop> = []
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let g = ground_for(x, y, seed)
+            ground.push(g)
+            props.push(prop_for(g, x, y, seed))
+        }
+    }
+    let w = World { seed, ground, props, spawn: Spot { x: 64, y: 64 }, relics: [], stones: [] }
+    w.spawn = choose_spawn(w)
+    let home = w.spawn
+    stamp_floor(mut w, home, false)
+
+    let open = w.reachable(home)
+    let used: Vec<Spot> = [home]
+    for i in 0..RELICS {
+        // Few tries for the first relics keep one or two of them fairly close to camp.
+        let tries: i64 = if i < 2 { 30 } else { 90 }
+        if far_spot(w, open, used, seed + 100 + i, tries, false) is .Some(c) {
+            used.push(c)
+            w.relics.push(c)
+        }
+    }
+    for i in 0..w.relics.len() {
+        let c = w.relics[i]
+        stamp_floor(mut w, c, true)
+    }
+    for i in 0..STONES {
+        if far_spot(w, open, used, seed + 200 + i, 160, true) is .Some(c) {
+            used.push(c)
+            w.stones.push(c)
+            w.props[at(c.x, c.y)] = .Stone
+        }
+    }
+    w
+}

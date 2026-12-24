@@ -1,0 +1,137 @@
+/// Palette, sprites and font. Sprites are text: one letter per pixel, `.` is see-through.
+namespace wander.art
+
+/// The whole game is drawn with these colours. The index is what a screen pixel stores.
+pub const PALETTE: [u32; 24] = [
+    0x14101f, 0x2b2440, 0x1f3a6e, 0x2f6fa8, 0x7cc6d6, 0x1e4d3a, 0x3a8049, 0x7bb553,
+    0xe6c98a, 0xc79f5e, 0xd9824a, 0xa14b35, 0xf2f0e4, 0xb9d3dd, 0x7d7a8c, 0x4d4a63,
+    0xf0b48a, 0xffd24a, 0xd8394b, 0x6b4230, 0x4fe0b5, 0xdda35f, 0x2c6640, 0x9d9aa8,
+]
+
+pub const INK: u8 = 0
+pub const NIGHT: u8 = 1
+pub const DEEP: u8 = 2
+pub const BLUE: u8 = 3
+pub const FOAM: u8 = 4
+pub const PINE: u8 = 5
+pub const GREEN: u8 = 6
+pub const LEAF: u8 = 7
+pub const SAND: u8 = 8
+pub const DUNE: u8 = 9
+pub const RUST: u8 = 11
+pub const WHITE: u8 = 12
+pub const ICE: u8 = 13
+pub const GREY: u8 = 14
+pub const SLATE: u8 = 15
+pub const GOLD: u8 = 17
+pub const RED: u8 = 18
+pub const TEAL: u8 = 20
+pub const CLAY: u8 = 21
+pub const MOSS: u8 = 22
+pub const STONE: u8 = 23
+pub const CLEAR: u8 = 255
+
+/// The palette index a sprite letter stands for.
+pub fn ink(c: u8) -> u8 {
+    match c {
+        'k' => 0, 'n' => 1, 'w' => 2, 'b' => 3, 'c' => 4, 'd' => 5, 'g' => 6, 'l' => 7,
+        's' => 8, 'a' => 9, 'o' => 10, 'r' => 11, 'h' => 12, 'i' => 13, 'm' => 14, 't' => 15,
+        'e' => 16, 'y' => 17, 'R' => 18, 'u' => 19, 'p' => 20, 'v' => 21, 'q' => 22, 'x' => 23,
+        _ => CLEAR,
+    }
+}
+
+// Rows 8 wide are the left half of a symmetric sprite; the drawing code mirrors them.
+
+pub const OAK: [str; 22] = [
+    ".....kkk", "...kkgll", "..kggllg", ".kggllgg", ".kglgggl", "kggggglg", "kgqgglgg", "kgggqggg",
+    "kqggggqg", "kgqggggg", "kqqgqggq", ".kqqgqgg", ".kqqqqqg", "..kkqqdq", "....kkdd", "......ku",
+    "......ku", "......ku", ".....kuu", ".....kuu", "....kkkk", "........",
+]
+
+pub const PINE_TREE: [str; 23] = [
+    ".......k", "......kh", "......kh", ".....khh", ".....kdh", "....kddg", "...khhdd", "...kkhdg",
+    "....kddg", "...kddgd", "..khhddg", ".khhhhdd", ".kkddhdg", "...kddgd", "..kdddgd", ".khhddgd",
+    "khhhhddg", "kkkdddgd", "..kkkkkd", "......ku", "......ku", ".....kkk", "........",
+]
+
+pub const CACTUS: [str; 18] = [
+    "......kk", ".....kgl", ".....kgl", ".....kgl", "..kk.kgg", ".kglkkgl", ".kglkkgl", ".kggggql",
+    ".kqggggl", "..kkkqgg", ".....kgl", ".....kql", ".....kgl", ".....kgg", ".....kql", ".....kqg",
+    "....kkkk", "........",
+]
+
+pub const BOULDER: [str; 12] = [
+    "................", "....kkkkkk......", "...kxxxxxmkk....", "..kxxhxxmmmmk...", ".kxxxxxmmmmmtk..", ".kxxxmmmmmtmtk..",
+    "kxxmmmmmmmmttk..", "kxmmmtmmmmtttk..", "kmmmmmmmttttk...", ".kttmttttttkk...", "..kkkkkkkkk.....", "................",
+]
+
+pub const PILLAR: [str; 22] = [
+    "..kkkkkk", "..kxxxhx", "..kmxxxx", "...kkkkk", "...kmxxx", "...kmxxh", "...kmxmx", "...kmxmx",
+    "...ktxmx", "...kmxmx", "...kmxmx", "...kmxmx", "...ktxxx", "...kmxmx", "...kmxmx", "...kmxmx",
+    "..kkkkkk", "..kmxxxx", "..ktmmmm", "..kkkkkk", "........", "........",
+]
+
+pub const LORE: [str; 17] = [
+    ".....kkk", "...kkxxh", "..kxxxxx", "..kxmmmm", ".kxmmmmp", ".kxmmmpm", ".kxmmpmp", ".kmmmmpm",
+    ".kxmmmmp", ".kmmmmmm", ".kmmmppp", ".kmtmmmm", ".kmmmmpp", ".kttmmtm", "kgkttttt", "lgkkkkkk", "........",
+]
+
+pub const FLOWER: [str; 8] = [
+    "..........", "...h......", "..hyh.....", "...h....h.", "...d...hyh", ".......dh.", "........d.", "..........",
+]
+
+pub const REED: [str; 9] = [
+    "............", "..u.....u...", "..u..u..u...", ".gu..u..g...", ".g...g..g.g.", ".g.g.g.g.g..", "..gg.g.gg...", "...ggggg....", "............",
+]
+
+pub const HERO_DOWN: [str; 16] = [
+    "....kkkkkk......", "...kRRRRRRk.....", "..kRRRRRRRRk....", "..kRoRRRRRRk....", "..kkkkkkkkkk....", "..kuueeeeuuk....", "..kuekeekeuk....", "...keeeeeek.....",
+    "...kksssskk.....", "..kbyssssybk....", ".kebbyyyybbek...", ".kebbbbbbbbek...", "..kkbwwwwbkk....", "...kwwkkwwk.....", "...kuuk.kuuk....", "...kkkk.kkkk....",
+]
+
+pub const HERO_UP: [str; 16] = [
+    "....kkkkkk......", "...kRRRRRRk.....", "..kRRRRRRRRk....", "..kRRRRRRRRk....", "..kkkkkkkkkk....", "..kuuuuuuuuk....", "..kuuuuuuuuk....", "...kuuuuuuk.....",
+    "...kkauuakk.....", "..kbauuuuabk....", ".kebauyyuabek...", ".kebauuuuabek...", "..kkbaaaabkk....", "...kwwkkwwk.....", "...kuuk.kuuk....", "...kkkk.kkkk....",
+]
+
+pub const HERO_SIDE: [str; 16] = [
+    "....kkkkkk......", "...kRRRRRRk.....", "..kRRRRRRRRk....", "..kRRRRRRRok....", "..kkkkkkkkkkk...", "..kuuueeeek.....", "..kuueeekek.....", "...kueeeeek.....",
+    "..kkksssskk.....", ".kaakbyyyyk.....", ".kuakbbebbk.....", ".kaakbbebbk.....", "..kkkbwwwk......", "....kwwwwk......", "....kuuuuk......", "....kkkkkk......",
+]
+
+/// Replaces the last three rows of a hero sprite while a foot is lifted.
+pub const STEP_FRONT: [str; 3] = ["...kwwkkuuk.....", "...kuuk.kkk.....", "...kkkk........."]
+pub const STEP_SIDE: [str; 3] = ["...kwwkkwwk.....", "..kuuk..kuuk....", "..kkk....kkk...."]
+
+pub const FOX: [str; 9] = [
+    "..........kk.k..", "kk.......koko...", "khk......koooook", "kook.kkkkkookook", ".kookooooooohhk.", "..kkoooooooohk..", "...kooohhook....", "...kok..kok.....", "...kk...kk......",
+]
+
+/// Five relics, one per shrine.
+pub const RELIC_SPRITES: [[str; 10]; 5] = [
+    ["...k..k...", "..kykkyk..", "...kyyk...", ".kkyyyykk.", "kyyyhyyyyk", "kyyyyyyyyk", ".kkyyyykk.", "...kyyk...", "..kykkyk..", "...k..k..."],
+    ["...kkkk...", "..khhkk...", ".khhk.....", ".khk......", "khhk......", "khhk......", ".khhk...k.", ".kihhkkhk.", "..kiihhk..", "...kkkk..."],
+    [".kk....kk.", "kllk..kllk", "kglk..klgk", ".kglkklgk.", "..kgllgk..", "...kggk...", "...kggk...", "...kggk...", "..kuuuuk..", "...kkkk..."],
+    ["....kk....", "...kcck...", "...kcck...", "..kcccck..", ".kbhcccck.", ".kbhcccck.", "kbbccccbbk", "kbbbccbbbk", ".kbbbbbbk.", "..kkkkkk.."],
+    ["....kk....", "...kRk....", "...kRRk...", ".k.kRoRk..", "kRkRoooRk.", "kRRoyyoRk.", "kRoyyyyoRk", "kRoyhhyoRk", ".kRoyyoRk.", "..kkkkkk.."],
+]
+
+/// 5 by 7 glyphs, one byte per column with the top pixel in bit 0: space to `Z`.
+pub const FONT: [u8; 295] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5F, 0x00, 0x00, 0x00, 0x07, 0x00, 0x07, 0x00, 0x14, 0x7F, 0x14, 0x7F, 0x14,
+    0x24, 0x2A, 0x7F, 0x2A, 0x12, 0x23, 0x13, 0x08, 0x64, 0x62, 0x36, 0x49, 0x55, 0x22, 0x50, 0x00, 0x05, 0x03, 0x00, 0x00,
+    0x00, 0x1C, 0x22, 0x41, 0x00, 0x00, 0x41, 0x22, 0x1C, 0x00, 0x14, 0x08, 0x3E, 0x08, 0x14, 0x08, 0x08, 0x3E, 0x08, 0x08,
+    0x00, 0x50, 0x30, 0x00, 0x00, 0x08, 0x08, 0x08, 0x08, 0x08, 0x00, 0x60, 0x60, 0x00, 0x00, 0x20, 0x10, 0x08, 0x04, 0x02,
+    0x3E, 0x51, 0x49, 0x45, 0x3E, 0x00, 0x42, 0x7F, 0x40, 0x00, 0x42, 0x61, 0x51, 0x49, 0x46, 0x21, 0x41, 0x45, 0x4B, 0x31,
+    0x18, 0x14, 0x12, 0x7F, 0x10, 0x27, 0x45, 0x45, 0x45, 0x39, 0x3C, 0x4A, 0x49, 0x49, 0x30, 0x01, 0x71, 0x09, 0x05, 0x03,
+    0x36, 0x49, 0x49, 0x49, 0x36, 0x06, 0x49, 0x49, 0x29, 0x1E, 0x00, 0x36, 0x36, 0x00, 0x00, 0x00, 0x56, 0x36, 0x00, 0x00,
+    0x08, 0x14, 0x22, 0x41, 0x00, 0x14, 0x14, 0x14, 0x14, 0x14, 0x00, 0x41, 0x22, 0x14, 0x08, 0x02, 0x01, 0x51, 0x09, 0x06,
+    0x32, 0x49, 0x79, 0x41, 0x3E, 0x7E, 0x11, 0x11, 0x11, 0x7E, 0x7F, 0x49, 0x49, 0x49, 0x36, 0x3E, 0x41, 0x41, 0x41, 0x22,
+    0x7F, 0x41, 0x41, 0x22, 0x1C, 0x7F, 0x49, 0x49, 0x49, 0x41, 0x7F, 0x09, 0x09, 0x09, 0x01, 0x3E, 0x41, 0x49, 0x49, 0x7A,
+    0x7F, 0x08, 0x08, 0x08, 0x7F, 0x00, 0x41, 0x7F, 0x41, 0x00, 0x20, 0x40, 0x41, 0x3F, 0x01, 0x7F, 0x08, 0x14, 0x22, 0x41,
+    0x7F, 0x40, 0x40, 0x40, 0x40, 0x7F, 0x02, 0x0C, 0x02, 0x7F, 0x7F, 0x04, 0x08, 0x10, 0x7F, 0x3E, 0x41, 0x41, 0x41, 0x3E,
+    0x7F, 0x09, 0x09, 0x09, 0x06, 0x3E, 0x41, 0x51, 0x21, 0x5E, 0x7F, 0x09, 0x19, 0x29, 0x46, 0x46, 0x49, 0x49, 0x49, 0x31,
+    0x01, 0x01, 0x7F, 0x01, 0x01, 0x3F, 0x40, 0x40, 0x40, 0x3F, 0x1F, 0x20, 0x40, 0x20, 0x1F, 0x3F, 0x40, 0x38, 0x40, 0x3F,
+    0x63, 0x14, 0x08, 0x14, 0x63, 0x07, 0x08, 0x70, 0x08, 0x07, 0x61, 0x51, 0x49, 0x45, 0x43,
+]

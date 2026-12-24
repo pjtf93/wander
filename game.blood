@@ -1,0 +1,223 @@
+/// Rules: walking, fog, relics, lore stones, foxes and the way home. Pure; one `step` is 1/60 s.
+namespace wander
+
+/// Positions are in sixteenths of a pixel; a tile is 16 pixels.
+pub const SUB: i64 = 16
+pub const TILE: i64 = 16
+const SPEED: i64 = 22
+const SPEED_DIAGONAL: i64 = 16
+const SIGHT: i64 = 5
+
+@derive(Copy, Eq)
+pub enum Mode { Title, Play, Map, Won }
+
+@derive(Copy, Eq)
+pub enum Facing { Down, Up, Left, Right }
+
+@derive(Copy)
+pub struct Held { pub up: bool = false, pub down: bool = false, pub left: bool = false, pub right: bool = false }
+
+@derive(Copy)
+pub struct Fox { pub x: i64, pub y: i64, pub dx: i64 = 0, pub dy: i64 = 0, pub left: bool = false }
+
+pub struct Game {
+    pub world: World
+    pub mode: Mode = .Title
+    /// The hero's feet, in sub-pixels.
+    pub x: i64
+    pub y: i64
+    pub facing: Facing = .Down
+    pub walking: bool = false
+    pub held: Held = Held {}
+    pub seen: Vec<bool>
+    pub found: Vec<bool>
+    pub foxes: Vec<Fox>
+    pub message: str = ""
+    pub message_left: u64 = 0
+    pub ticks: u64 = 0
+    pub play_ticks: u64 = 0
+}
+
+pub const RELIC_NAMES: [str; 5] = ["THE SUN SEAL", "THE MOON HOOK", "THE FIRST SEED", "THE TIDE BELL", "THE LAST EMBER"]
+
+pub fn center(s: Spot) -> (i64, i64) { ((s.x * TILE + 8) * SUB, (s.y * TILE + 11) * SUB) }
+
+pub fn Game.new(seed: u64) -> Game {
+    let world = World.generate(seed)
+    let (x, y) = center(world.spawn)
+    let foxes: Vec<Fox> = []
+    let open = world.reachable(world.spawn)
+    for i in 0i64..900 {
+        let h = hash(i, 3, seed + 300)
+        let s = Spot { x: (h % 128).to_i64(), y: ((h >> 24) % 128).to_i64() }
+        if foxes.len() < 40 && open[at(s.x, s.y)] {
+            let (fx, fy) = center(s)
+            foxes.push(Fox { x: fx, y: fy })
+        }
+    }
+    let g = Game {
+        world, x, y, foxes
+        seen: [false for _ in 0..(SIZE * SIZE).to_u64()]
+        found: [false for _ in 0..RELICS]
+    }
+    g.reveal()
+    g
+}
+
+pub fn Game.tile(g: Game) -> Spot { Spot { x: g.x / (TILE * SUB), y: g.y / (TILE * SUB) } }
+
+pub fn Game.found_count(g: Game) -> u64 {
+    let n: u64 = 0
+    for f in g.found { if f { n += 1 } }
+    n
+}
+
+/// How much of the island's land has been seen, in percent.
+pub fn Game.explored(g: Game) -> u64 {
+    let land: u64 = 0
+    let seen: u64 = 0
+    for i in 0..g.seen.len() {
+        if g.world.ground[i] is .Deep | .Shallow { continue }
+        land += 1
+        if g.seen[i] { seen += 1 }
+    }
+    if land == 0 { 0 } else { seen * 100 / land }
+}
+
+pub fn Game.say(mut g: Game, text: str) {
+    g.message = text.clone()
+    g.message_left = 240
+}
+
+pub fn Game.reveal(mut g: Game) {
+    let t = g.tile()
+    for dy in -SIGHT..(SIGHT + 1) {
+        for dx in -SIGHT..(SIGHT + 1) {
+            if dx * dx + dy * dy <= SIGHT * SIGHT + 2 && inside(t.x + dx, t.y + dy) {
+                g.seen[at(t.x + dx, t.y + dy)] = true
+            }
+        }
+    }
+}
+
+/// Whether feet centred on (x, y) stand clear of every blocked tile.
+priv fn fits(w: World, x: i64, y: i64) -> bool {
+    let left = (x - 4 * SUB) / (TILE * SUB)
+    let right = (x + 4 * SUB - 1) / (TILE * SUB)
+    let top = (y - 4 * SUB) / (TILE * SUB)
+    let low = (y + 1 * SUB) / (TILE * SUB)
+    w.walkable(left, top) && w.walkable(right, top) && w.walkable(left, low) && w.walkable(right, low)
+}
+
+priv fn Game.walk(mut g: Game) {
+    let h = g.held
+    let dx: i64 = (if h.right { 1i64 } else { 0 }) - (if h.left { 1i64 } else { 0 })
+    let dy: i64 = (if h.down { 1i64 } else { 0 }) - (if h.up { 1i64 } else { 0 })
+    g.walking = dx != 0 || dy != 0
+    if !g.walking { return }
+    if dx > 0 { g.facing = .Right } else if dx < 0 { g.facing = .Left } else if dy < 0 { g.facing = .Up } else { g.facing = .Down }
+    let speed = if dx != 0 && dy != 0 { SPEED_DIAGONAL } else { SPEED }
+    // Each axis on its own, so walls are slid along rather than stuck to.
+    if fits(g.world, g.x + dx * speed, g.y) { g.x += dx * speed }
+    if fits(g.world, g.x, g.y + dy * speed) { g.y += dy * speed }
+    g.reveal()
+}
+
+priv fn Game.move_foxes(mut g: Game) {
+    for i in 0..g.foxes.len() {
+        let f = g.foxes[i]
+        let ax = g.x - f.x
+        let ay = g.y - f.y
+        let near = 44 * SUB
+        let scared = ax * ax + ay * ay < near * near
+        if scared {
+            f.dx = if ax > 0 { -17 } else { 17 }
+            f.dy = if ay > 0 { -12 } else { 12 }
+        } else if (g.ticks + i * 37) % 90 == 0 {
+            let h = hash(i.to_i64(), (g.ticks / 90).to_i64() % 4096, g.world.seed + 400)
+            let resting = h % 3 == 0
+            f.dx = if resting { 0 } else { ((h >> 8) % 3).to_i64() * 7 - 7 }
+            f.dy = if resting { 0 } else { ((h >> 16) % 3).to_i64() * 7 - 7 }
+        }
+        if fits(g.world, f.x + f.dx, f.y) { f.x += f.dx }
+        if fits(g.world, f.x, f.y + f.dy) { f.y += f.dy }
+        if f.dx != 0 { f.left = f.dx < 0 }
+        g.foxes[i] = f
+    }
+}
+
+pub fn heading(from: Spot, to: Spot) -> str {
+    let dx = to.x - from.x
+    let dy = to.y - from.y
+    let ax = if dx < 0 { -dx } else { dx }
+    let ay = if dy < 0 { -dy } else { dy }
+    let ns = if ay * 2 < ax { "" } else if dy < 0 { "NORTH" } else { "SOUTH" }
+    let ew = if ax * 2 < ay { "" } else if dx < 0 { "WEST" } else { "EAST" }
+    if ns.len() > 0 && ew.len() > 0 { "$ns-$ew" } else { "$ns$ew" }
+}
+
+/// The unfound relic closest to `from`.
+pub fn Game.nearest_relic(g: Game, from: Spot) -> Option<Spot> {
+    let best: Option<Spot> = .None
+    let best_d: i64 = 0
+    for i in 0..g.world.relics.len() {
+        if g.found[i] { continue }
+        let d = distance2(from, g.world.relics[i])
+        if best is .None || d < best_d { best = .Some(g.world.relics[i]); best_d = d }
+    }
+    best
+}
+
+priv fn Game.touch(mut g: Game) {
+    let t = g.tile()
+    for i in 0..g.world.relics.len() {
+        if g.found[i] || g.world.relics[i] != t { continue }
+        g.found[i] = true
+        let name = RELIC_NAMES[i]
+        if g.found_count() == g.world.relics.len() {
+            g.say("$name! THE CAMP GATE WAKES. GO HOME.")
+        } else {
+            g.say("YOU FOUND $name!")
+        }
+        return
+    }
+    for i in 0..g.world.stones.len() {
+        let s = g.world.stones[i]
+        if distance2(s, t) > 2 { continue }
+        if g.nearest_relic(s) is .Some(r) {
+            let way = heading(s, r)
+            g.say("THE STONE HUMS: SEEK $way.")
+        } else {
+            let way = heading(s, g.world.spawn)
+            g.say("THE STONE HUMS: HOME IS $way.")
+        }
+    }
+    if g.found_count() == g.world.relics.len() && distance2(g.world.spawn, t) <= 1 { g.mode = .Won }
+}
+
+pub fn Game.step(mut g: Game) {
+    g.ticks += 1
+    if g.mode != .Play { return }
+    g.play_ticks += 1
+    if g.message_left > 0 { g.message_left -= 1 }
+    g.walk()
+    g.move_foxes()
+    g.touch()
+}
+
+/// Space or Enter.
+pub fn Game.confirm(mut g: Game) {
+    match g.mode {
+        .Title => {
+            g.mode = .Play
+            g.say("FIND 5 RELICS. STONES KNOW THE WAY.")
+        }
+        .Map => { g.mode = .Play }
+        .Won => { g = Game.new(g.world.seed + 1) }
+        .Play => {}
+    }
+}
+
+pub fn Game.toggle_map(mut g: Game) {
+    if g.mode == .Play { g.mode = .Map } else if g.mode == .Map { g.mode = .Play }
+}

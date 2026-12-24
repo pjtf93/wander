@@ -1,0 +1,37 @@
+namespace wander.world_tests
+
+test "every relic and stone can be reached on many islands" {
+    for seed in 1u64..25 {
+        let w = wander.World.generate(seed)
+        assert w.relics.len() == wander.RELICS
+        assert w.stones.len() >= 4
+        let open = w.reachable(w.spawn)
+        let land: u64 = 0
+        for o in open { if o { land += 1 } }
+        assert land > 2500
+        for r in w.relics { assert open[wander.at(r.x, r.y)] }
+        for s in w.stones {
+            assert !w.walkable(s.x, s.y)
+            assert open[wander.at(s.x, s.y + 1)]
+        }
+    }
+}
+
+test "the same seed makes the same island" {
+    let a = wander.World.generate(42)
+    let b = wander.World.generate(42)
+    let c = wander.World.generate(43)
+    assert a.spawn == b.spawn
+    assert a.relics == b.relics
+    assert a.ground == b.ground
+    assert a.ground != c.ground
+}
+
+test "relics are spread out" {
+    for seed in 1u64..10 {
+        let w = wander.World.generate(seed)
+        for i in 0..w.relics.len() {
+            for j in 0..i { assert wander.distance2(w.relics[i], w.relics[j]) > 100 }
+        }
+    }
+}

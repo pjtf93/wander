@@ -1,0 +1,184 @@
+/// The window, keyboard and 60 Hz loop. `wander [SEED]` plays;
+/// `wander --shots DIR` renders the main screens offscreen as PNGs and exits.
+namespace wander
+
+const WIN_W: f32 = 960.0
+const WIN_H: f32 = 640.0
+const FRAME_NS: u64 = 16_666_667
+const SLOT: u32 = 1
+
+@derive(Eq)
+pub enum Msg { Input(ui.InputEvent), Grab }
+
+pub struct App { pub game: Game, pub quit: bool = false }
+
+priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
+    match k {
+        .Up => { a.game.held.up = down }
+        .Down => { a.game.held.down = down }
+        .Left => { a.game.held.left = down }
+        .Right => { a.game.held.right = down }
+        .Space | .Enter => { if down { a.game.confirm() } }
+        .Escape => { if down { a.quit = true } }
+        .Char { ch } => match ch {
+            'w' | 'W' => { a.game.held.up = down }
+            's' | 'S' => { a.game.held.down = down }
+            'a' | 'A' => { a.game.held.left = down }
+            'd' | 'D' => { a.game.held.right = down }
+            'm' | 'M' => { if down { a.game.toggle_map() } }
+            _ => {}
+        },
+        _ => {}
+    }
+}
+
+priv fn App.input(mut a: App, e: ui.InputEvent) {
+    match e.kind {
+        .Key { key, .. } => { a.key(key, true) }
+        .KeyUp { key } => { a.key(key, false) }
+        _ => {}
+    }
+}
+
+/// Lets go of every key once the window loses focus: their releases go to another app, and the
+/// toolkit does not report window blur to `on_input`. Clears `events` so none is read twice.
+pub fn App.release_on_blur(mut a: App, mut events: buf<ui.engine.HostEvent>) {
+    for i in 0..events.len() {
+        let e = events.get(i)
+        if e.kind == ui.engine.EV_BLUR { a.game.held = Held {} }
+        e.kind = 0
+        events.set(i, e)
+    }
+}
+
+/// Key presses and releases go to the game; repeats are swallowed.
+priv fn respond(move e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Key { repeat: true, .. } { return .Take }
+    let wanted = e.kind is .Key { .. } || e.kind is .KeyUp { .. }
+    if wanted { .Send(.Input(move e)) } else { .Pass }
+}
+
+impl ui.App<Msg> for App {
+    fn draw(a: App, mut v: ui.View<Msg>) {
+        let _ = a
+        v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.image("screen", ui.Size { w: WIN_W, h: WIN_H }, ui.ImageId.external(ui.ExternalSlot { raw: SLOT }))
+        }
+        v.on_input { move e => respond(move e) }
+    }
+    fn on(mut a: App, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        match msg {
+            Msg.Grab => cmds.focus(ui.key("root")),
+            Msg.Input(e) => a.input(e),
+        }
+        if a.quit { cmds.quit() }
+    }
+}
+
+priv fn paint(mut sh: ui.Window, g: Game, mut screen: Screen, mut pixels: Vec<u8>) -> bool needs { ui.WindowHost } {
+    screen.draw(g)
+    screen.expand(mut pixels)
+    sh.upload_external(ui.ExternalSlot { raw: SLOT }, pixels.view_of(), VIEW_W.to_u64() * SCALE, VIEW_H.to_u64() * SCALE, .Bgra8)
+}
+
+priv fn blank_pixels() -> Vec<u8> { [0u8 for _ in 0..(VIEW_W * VIEW_H).to_u64() * SCALE * SCALE * 4] }
+
+priv fn play(seed: u64) -> u8 needs { ui.WindowHost, std.sys.Clock } {
+    let sh = ui.Window.open(WIN_W, WIN_H, "Wander", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: WIN_W, min_h_pt: WIN_H })
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let app = App { game: Game.new(seed) }
+    let screen = Screen.new()
+    let pixels = blank_pixels()
+    if !paint(mut sh, app.game, mut screen, mut pixels) { return 3 }
+
+    let scene = ui.Scene.open<Msg>(64, WIN_W, WIN_H)
+    let text = ui.OutlineText { advance: 8.5 }
+    let events = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    ui.dispatch(mut scene, mut app, .Grab)
+
+    let last = std.sys.Clock.now()
+    let owed: u64 = 0
+    loop {
+        let open = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 16)
+            sh.poll_inputs(4, mut into, mut scene, mut app, text)
+        }
+        if !open || app.quit { break }
+        app.release_on_blur(mut events)
+        let now = std.sys.Clock.now()
+        owed += now - last
+        last = now
+        if owed >= FRAME_NS {
+            // After a stall, drop time instead of racing to catch up.
+            owed = std.num.min(owed, FRAME_NS * 4)
+            while owed >= FRAME_NS { app.game.step(); owed -= FRAME_NS }
+            let _ = paint(mut sh, app.game, mut screen, mut pixels)
+            scene.invalidate()
+        }
+        let kind = scene.step(app, mut sh, text)
+        if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, kind, true) }
+    }
+    0
+}
+
+priv fn shot(mut sh: ui.Window, app: App, mut screen: Screen, mut pixels: Vec<u8>, path: str) -> bool needs { ui.WindowHost } {
+    if !paint(mut sh, app.game, mut screen, mut pixels) { return false }
+    let scene = ui.Scene.open<Msg>(64, WIN_W, WIN_H)
+    let kind = scene.step(app, mut sh, ui.OutlineText { advance: 8.5 })
+    let _ = sh.present_offscreen(mut scene, kind, true)
+    sh.screenshot(path)
+}
+
+/// Puts the hero on a tile, as if walked there.
+priv fn Game.warp(mut g: Game, s: Spot) {
+    let (x, y) = center(s)
+    g.x = x
+    g.y = y
+    g.reveal()
+    for _ in 0..3 { g.step() }
+}
+
+priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
+    let sh = ui.Window.open(WIN_W, WIN_H, "Wander", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let app = App { game: Game.new(seed) }
+    let screen = Screen.new()
+    let pixels = blank_pixels()
+    let ok = shot(mut sh, app, mut screen, mut pixels, "$dir/title.png")
+    app.game.confirm()
+    app.game.step()
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/camp.png") && ok
+    for i in 0..app.game.world.stones.len() {
+        let s = app.game.world.stones[i]
+        app.game.warp(Spot { x: s.x, y: s.y + 1 })
+        ok = shot(mut sh, app, mut screen, mut pixels, "$dir/stone$i.png") && ok
+    }
+    for i in 0..app.game.world.relics.len() {
+        let r = app.game.world.relics[i]
+        app.game.warp(Spot { x: r.x, y: r.y + 2 })
+        ok = shot(mut sh, app, mut screen, mut pixels, "$dir/shrine$i.png") && ok
+        app.game.warp(r)
+    }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/last.png") && ok
+    app.game.toggle_map()
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/map.png") && ok
+    for i in 0..app.game.seen.len() { app.game.seen[i] = true }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/island.png") && ok
+    app.game.toggle_map()
+    let home = app.game.world.spawn
+    app.game.warp(home)
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/won.png") && ok
+    if ok { 0 } else { 3 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock } {
+    let args = std.os.args()
+    provide { ui.WindowHost } {
+        if args.len() >= 2 && args[0] == "--shots" { return shots(args[1], 7) }
+        let picked = std.sys.Clock.now() / 1000 % 100_000
+        let seed = if args.len() > 0 { std.num.parse_u64(args[0]) ?? picked } else { picked }
+        play(seed)
+    }
+}

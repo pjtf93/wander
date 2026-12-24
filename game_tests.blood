@@ -1,0 +1,111 @@
+namespace wander.game_tests
+
+/// Steers the hero along a shortest path to `goal` with the arrow keys only.
+priv fn walk_to(mut g: wander.Game, goal: wander.Spot) -> bool {
+    let size = wander.SIZE
+    let far: u64 = 1_000_000
+    let cost: Vec<u64> = [far for _ in 0..(size * size).to_u64()]
+    let queue: Vec<wander.Spot> = [goal]
+    cost[wander.at(goal.x, goal.y)] = 0
+    let head: u64 = 0
+    let sx: [i64; 4] = [1, -1, 0, 0]
+    let sy: [i64; 4] = [0, 0, 1, -1]
+    while head < queue.len() {
+        let c = queue[head]
+        head += 1
+        for i in 0..4 {
+            let n = wander.Spot { x: c.x + sx[i], y: c.y + sy[i] }
+            if g.world.walkable(n.x, n.y) && cost[wander.at(n.x, n.y)] == far {
+                cost[wander.at(n.x, n.y)] = cost[wander.at(c.x, c.y)] + 1
+                queue.push(n)
+            }
+        }
+    }
+    let budget: u64 = 60_000
+    while g.tile() != goal && g.mode == .Play && budget > 0 {
+        let t = g.tile()
+        let next = t
+        for i in 0..4 {
+            let n = wander.Spot { x: t.x + sx[i], y: t.y + sy[i] }
+            if wander.inside(n.x, n.y) && cost[wander.at(n.x, n.y)] < cost[wander.at(next.x, next.y)] { next = n }
+        }
+        let (tx, ty) = wander.center(next)
+        // Line up across the direction of travel first, then go.
+        let near: i64 = 24
+        let side_off = if next.x != t.x { ty - g.y } else { tx - g.x }
+        let off = side_off > near || side_off < -near
+        let vertical = (next.x == t.x) != off
+        g.held = if vertical {
+            wander.Held { up: ty < g.y, down: ty > g.y }
+        } else {
+            wander.Held { left: tx < g.x, right: tx > g.x }
+        }
+        g.step()
+        budget -= 1
+    }
+    g.held = wander.Held {}
+    g.tile() == goal
+}
+
+test "the whole game can be won on foot" {
+    for seed in 1u64..5 {
+        let g = wander.Game.new(seed)
+        g.confirm()
+        let relics = g.world.relics.clone()
+        for i in 0..relics.len() {
+            assert walk_to(mut g, relics[i])
+            g.step()
+            assert g.found[i]
+        }
+        assert g.mode == .Play
+        let home = g.world.spawn
+        // Reaching the edge of camp is enough to win.
+        let _ = walk_to(mut g, home)
+        assert g.mode == .Won
+    }
+}
+
+test "walls stop the hero and fog lifts" {
+    let g = wander.Game.new(3)
+    let before = g.explored()
+    g.confirm()
+    g.held = wander.Held { left: true }
+    for _ in 0..6000 {
+        g.step()
+        let t = g.tile()
+        assert g.world.walkable(t.x, t.y)
+    }
+    assert g.explored() > before
+}
+
+test "the map pauses play" {
+    let g = wander.Game.new(3)
+    g.confirm()
+    g.toggle_map()
+    g.held = wander.Held { left: true, down: true }
+    let x = g.x
+    for _ in 0..60 { g.step() }
+    assert g.x == x
+    g.toggle_map()
+    assert g.mode == .Play
+}
+
+test "headings" {
+    let o = wander.Spot { x: 50, y: 50 }
+    assert wander.heading(o, wander.Spot { x: 50, y: 10 }) == "NORTH"
+    assert wander.heading(o, wander.Spot { x: 90, y: 90 }) == "SOUTH-EAST"
+    assert wander.heading(o, wander.Spot { x: 10, y: 52 }) == "WEST"
+}
+
+test "every screen draws" {
+    let g = wander.Game.new(5)
+    let s = wander.Screen.new()
+    s.draw(g)
+    g.confirm()
+    s.draw(g)
+    g.toggle_map()
+    s.draw(g)
+    g.mode = .Won
+    s.draw(g)
+    for p in s.px { assert p < 24 }
+}

@@ -1,0 +1,395 @@
+/// Draws a `Game` into a 240 by 160 screen of palette indices, then scales it up in whole pixels.
+namespace wander
+
+pub const VIEW_W: i64 = 240
+pub const VIEW_H: i64 = 160
+pub const SCALE: u64 = 4
+
+pub struct Screen { pub px: Vec<u8> }
+
+pub fn Screen.new() -> Screen { Screen { px: [0u8 for _ in 0..(VIEW_W * VIEW_H).to_u64()] } }
+
+pub fn Screen.dot(mut s: Screen, x: i64, y: i64, color: u8) {
+    if x >= 0 && y >= 0 && x < VIEW_W && y < VIEW_H { s.px[(y * VIEW_W + x).to_u64()] = color }
+}
+
+pub fn Screen.fill(mut s: Screen, x: i64, y: i64, w: i64, h: i64, color: u8) {
+    for yy in y..(y + h) {
+        for xx in x..(x + w) { s.dot(xx, yy, color) }
+    }
+}
+
+/// Draws sprite rows with their top left at (x, y). `mirror` completes half-width rows.
+priv fn Screen.sprite(mut s: Screen, rows: [str], x: i64, y: i64, mirror: bool, flip: bool) {
+    for r in 0..rows.len() {
+        let row = rows[r]
+        let n = row.len()
+        for c in 0..n {
+            let color = wander.art.ink(row.byte(c))
+            if color == wander.art.CLEAR { continue }
+            let yy = y + r.to_i64()
+            let cx = c.to_i64()
+            if mirror {
+                s.dot(x + cx, yy, color)
+                s.dot(x + 2 * n.to_i64() - 1 - cx, yy, color)
+            } else {
+                s.dot(if flip { x + n.to_i64() - 1 - cx } else { x + cx }, yy, color)
+            }
+        }
+    }
+}
+
+pub fn Screen.text(mut s: Screen, x: i64, y: i64, text: str, color: u8) {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < ' ' || c > 'Z' { continue }
+        let glyph = (c - ' ').to_u64() * 5
+        for col in 0..5 {
+            let bits = wander.art.FONT[glyph + col].to_u64()
+            for row in 0..7 {
+                if (bits >> row) & 1 == 1 { s.dot(x + (i * 6 + col).to_i64(), y + row.to_i64(), color) }
+            }
+        }
+    }
+}
+
+priv fn Screen.text_mid(mut s: Screen, y: i64, text: str, color: u8) {
+    let x = (VIEW_W - text.len().to_i64() * 6) / 2
+    s.fill(x - 4, y - 3, text.len().to_i64() * 6 + 7, 13, wander.art.INK)
+    s.text(x, y, text, color)
+}
+
+/// One pixel of ground, textured from the tile's own hash.
+priv fn ground_pixel(g: Ground, wx: i64, wy: i64, ticks: u64) -> u8 {
+    let grain = hash(wx / 2, wy, 9) % 64
+    match g {
+        .Deep => {
+            let wave = (wx + (wy / 6) * 11 + (ticks / 14).to_i64()) % 34
+            if wy % 6 == 2 && wave < 5 { wander.art.BLUE } else { wander.art.DEEP }
+        }
+        .Shallow => {
+            let wave = (wx + (wy / 5) * 13 + (ticks / 10).to_i64()) % 26
+            if wy % 5 == 2 && wave < 6 { wander.art.FOAM } else { wander.art.BLUE }
+        }
+        .Sand => if grain < 5 { wander.art.DUNE } else { wander.art.SAND },
+        .Grass => if grain < 4 { wander.art.GREEN } else { wander.art.LEAF },
+        .Forest => if grain < 5 { wander.art.MOSS } else if grain > 61 { wander.art.LEAF } else { wander.art.GREEN },
+        .Desert => {
+            let ripple = (wy + ((wx / 7) % 3)) % 9
+            if ripple == 0 && grain < 40 { wander.art.DUNE } else if grain == 1 { wander.art.SAND } else { wander.art.CLAY }
+        }
+        .Snow => if grain < 4 { wander.art.ICE } else { wander.art.WHITE },
+        .Rock => {
+            // Slabs lit from above.
+            let row = wy % 8
+            let shift = if (wy / 8) % 2 == 0 { 0i64 } else { 6 }
+            if row == 7 || (wx + shift) % 12 == 0 { wander.art.NIGHT } else if row == 0 { wander.art.STONE } else if grain < 14 { wander.art.SLATE } else { wander.art.GREY }
+        }
+        .Ruin => {
+            if wx % 8 == 0 || wy % 8 == 0 { wander.art.SLATE } else if grain < 6 { wander.art.GREY } else { wander.art.STONE }
+        }
+    }
+}
+
+/// The tile whose ground shows at a pixel: borders wander by a couple of pixels so
+/// biomes do not meet along ruler lines. Shorelines and floors keep their true edge.
+priv fn ground_under(w: World, wx: i64, wy: i64) -> Ground {
+    let own = w.ground_at(wx / TILE, wy / TILE)
+    if !soft(own) { return own }
+    let h = hash(wx / 3, wy / 3, 77)
+    let ox = wx + (h % 9).to_i64() - 4
+    let oy = wy + ((h >> 8) % 9).to_i64() - 4
+    if ox < 0 || oy < 0 { return own }
+    let other = w.ground_at(ox / TILE, oy / TILE)
+    if soft(other) { other } else { own }
+}
+
+priv fn soft(g: Ground) -> bool { g is .Sand | .Grass | .Forest | .Desert | .Snow }
+
+priv fn Screen.ground(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    for sy in 0..VIEW_H {
+        let wy = camy + sy
+        for sx in 0..VIEW_W {
+            let wx = camx + sx
+            let tx = wx / TILE
+            let ty = wy / TILE
+            if !g.seen[at(tx, ty)] {
+                s.dot(sx, sy, wander.art.INK)
+                continue
+            }
+            let kind = ground_under(g.world, wx, wy)
+            let color = ground_pixel(kind, wx, wy, g.ticks)
+            // Surf where water meets land above it.
+            if kind == .Shallow && wy % TILE < 3 && !(g.world.ground_at(tx, ty - 1) is .Shallow | .Deep) {
+                color = if wy % TILE == 2 { wander.art.FOAM } else { wander.art.DUNE }
+            }
+            s.dot(sx, sy, color)
+        }
+    }
+}
+
+/// Chews the border of the fog into a dither, on top of everything.
+priv fn Screen.fog(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    for sy in 0..VIEW_H {
+        for sx in 0..VIEW_W {
+            let wx = camx + sx
+            let wy = camy + sy
+            let tx = wx / TILE
+            let ty = wy / TILE
+            if !g.seen[at(tx, ty)] { s.dot(sx, sy, wander.art.INK); continue }
+            let ix = wx % TILE
+            let iy = wy % TILE
+            let gap: i64 = 16
+            if hidden(g, tx - 1, ty) { gap = std.num.min(gap, ix) }
+            if hidden(g, tx + 1, ty) { gap = std.num.min(gap, 15 - ix) }
+            if hidden(g, tx, ty - 1) { gap = std.num.min(gap, iy) }
+            if hidden(g, tx, ty + 1) { gap = std.num.min(gap, 15 - iy) }
+            let on = if gap < 3 { true } else if gap < 6 { (wx + wy) % 2 == 0 } else if gap < 9 { wx % 2 == 0 && wy % 2 == 0 } else { false }
+            if on { s.dot(sx, sy, wander.art.INK) }
+        }
+    }
+}
+
+priv fn hidden(g: Game, x: i64, y: i64) -> bool { inside(x, y) && !g.seen[at(x, y)] }
+
+priv fn Screen.prop(mut s: Screen, p: Prop, x: i64, y: i64) {
+    // Tall sprites stand on their tile's bottom edge and overlap the tile behind.
+    match p {
+        .Nothing => {}
+        .Oak => s.sprite(wander.art.OAK, x, y - 6, true, false),
+        .Pine => s.sprite(wander.art.PINE_TREE, x, y - 7, true, false),
+        .Cactus => s.sprite(wander.art.CACTUS, x, y - 2, true, false),
+        .Boulder => s.sprite(wander.art.BOULDER, x + 1, y + 3, false, false),
+        .Pillar => s.sprite(wander.art.PILLAR, x, y - 6, true, false),
+        .Stone => s.sprite(wander.art.LORE, x, y - 1, true, false),
+        .Flower => s.sprite(wander.art.FLOWER, x + 3, y + 4, false, false),
+        .Reed => s.sprite(wander.art.REED, x + 2, y + 5, false, false),
+    }
+}
+
+priv fn Screen.hero(mut s: Screen, g: Game, x: i64, y: i64) {
+    let stepping = g.walking && (g.ticks / 8) % 2 == 0
+    let top = y - 13
+    s.fill(x - 5, y + 1, 10, 2, wander.art.NIGHT)
+    match g.facing {
+        .Down => s.sprite(wander.art.HERO_DOWN, x - 7, top, false, false),
+        .Up => s.sprite(wander.art.HERO_UP, x - 7, top, false, false),
+        .Left => s.sprite(wander.art.HERO_SIDE, x - 8, top, false, true),
+        .Right => s.sprite(wander.art.HERO_SIDE, x - 7, top, false, false),
+    }
+    if !stepping { return }
+    match g.facing {
+        .Down | .Up => s.sprite(wander.art.STEP_FRONT, x - 7, top + 13, false, (g.ticks / 16) % 2 == 0),
+        _ => s.sprite(wander.art.STEP_SIDE, x - 7, top + 13, false, g.facing == .Left),
+    }
+}
+
+priv fn Screen.gate(mut s: Screen, g: Game, x: i64, y: i64) {
+    // A ring of runes on the camp floor; it lights up a rune for each relic.
+    let lit = g.found_count()
+    let awake = lit == RELICS
+    let px: [i64; 5] = [7, 19, 15, -1, -5]
+    let py: [i64; 5] = [-6, 3, 17, 17, 3]
+    for i in 0..5 {
+        let on = i < lit
+        let blink = awake && (g.ticks / 10 + i) % 5 == 0
+        let c = if blink { wander.art.WHITE } else if on { wander.art.TEAL } else { wander.art.SLATE }
+        s.fill(x + px[i], y + py[i], 3, 3, c)
+    }
+    if awake {
+        let r = ((g.ticks / 4) % 12).to_i64()
+        s.fill(x + 8 - r, y + 8 - r / 2, 2 * r + 1, 1, wander.art.TEAL)
+        s.fill(x + 8 - r, y + 8 + r / 2, 2 * r + 1, 1, wander.art.TEAL)
+    }
+}
+
+/// Everything that stands up, drawn back row to front row.
+priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let hero_row = g.y / SUB / TILE
+    for ty in (camy / TILE)..(camy / TILE + 13) {
+        for tx in (camx / TILE - 1)..(camx / TILE + 17) {
+            if !inside(tx, ty) { continue }
+            s.prop(g.world.prop_at(tx, ty), tx * TILE - camx, ty * TILE - camy)
+        }
+        for i in 0..g.world.relics.len() {
+            let r = g.world.relics[i]
+            if r.y != ty || g.found[i] { continue }
+            let bob = ((g.ticks / 16) % 4).to_i64()
+            let lift = if bob == 3 { 1i64 } else { bob }
+            let x = r.x * TILE - camx
+            let y = r.y * TILE - camy
+            s.fill(x + 4, y + 13, 8, 2, wander.art.SLATE)
+            s.sprite(wander.art.RELIC_SPRITES[i], x + 3, y + 1 - lift, false, false)
+        }
+        for f in g.foxes {
+            if f.y / SUB / TILE != ty { continue }
+            let hop = if f.dx != 0 && (g.ticks / 6) % 2 == 0 { 1i64 } else { 0 }
+            s.sprite(wander.art.FOX, f.x / SUB - camx - 8, f.y / SUB - camy - 7 - hop, false, f.left)
+        }
+        if hero_row == ty { s.hero(g, g.x / SUB - camx, g.y / SUB - camy) }
+    }
+}
+
+priv fn map_color(g: Ground) -> u8 {
+    match g {
+        .Deep => wander.art.DEEP, .Shallow => wander.art.BLUE, .Sand => wander.art.SAND, .Grass => wander.art.LEAF,
+        .Forest => wander.art.GREEN, .Desert => wander.art.CLAY, .Snow => wander.art.WHITE, .Rock => wander.art.GREY,
+        .Ruin => wander.art.STONE,
+    }
+}
+
+/// One pixel per tile, `w` by `h`, starting at tile (tx, ty).
+priv fn Screen.chart(mut s: Screen, g: Game, x: i64, y: i64, w: i64, h: i64, tx: i64, ty: i64) {
+    for dy in 0..h {
+        for dx in 0..w {
+            let cx = tx + dx
+            let cy = ty + dy
+            let shown = inside(cx, cy) && g.seen[at(cx, cy)]
+            s.dot(x + dx, y + dy, if shown { map_color(g.world.ground[at(cx, cy)]) } else { wander.art.NIGHT })
+        }
+    }
+    let here = g.tile()
+    let home = g.world.spawn
+    s.pin(x + home.x - tx, y + home.y - ty, x, y, w, h, wander.art.TEAL)
+    for i in 0..g.world.relics.len() {
+        let r = g.world.relics[i]
+        if g.seen[at(r.x, r.y)] && !g.found[i] { s.pin(x + r.x - tx, y + r.y - ty, x, y, w, h, wander.art.GOLD) }
+    }
+    if (g.ticks / 20) % 3 != 0 { s.pin(x + here.x - tx, y + here.y - ty, x, y, w, h, wander.art.RED) }
+}
+
+/// A 2 by 2 marker, dropped when it falls outside its chart.
+priv fn Screen.pin(mut s: Screen, px: i64, py: i64, x: i64, y: i64, w: i64, h: i64, color: u8) {
+    if px >= x && py >= y && px + 1 < x + w && py + 1 < y + h { s.fill(px, py, 2, 2, color) }
+}
+
+priv fn Screen.frame(mut s: Screen, x: i64, y: i64, w: i64, h: i64) {
+    s.fill(x - 2, y - 2, w + 4, h + 4, wander.art.INK)
+    s.fill(x - 1, y - 1, w + 2, h + 2, wander.art.SAND)
+    s.fill(x, y, w, h, wander.art.INK)
+}
+
+priv fn Screen.hud(mut s: Screen, g: Game) {
+    for i in 0..g.found.len() {
+        let x = 4 + i.to_i64() * 13
+        if g.found[i] {
+            s.sprite(wander.art.RELIC_SPRITES[i], x, 4, false, false)
+        } else {
+            s.fill(x + 2, 6, 6, 6, wander.art.INK)
+            s.fill(x + 3, 7, 4, 4, wander.art.SLATE)
+        }
+    }
+    let t = g.tile()
+    s.frame(VIEW_W - 41, 4, 37, 29)
+    s.chart(g, VIEW_W - 41, 4, 37, 29, t.x - 18, t.y - 14)
+    if g.message_left > 0 { s.message(g.message) }
+}
+
+/// A caption box, broken at a space when one line is not enough.
+priv fn Screen.message(mut s: Screen, text: str) {
+    let max: u64 = 36
+    let cut = text.len()
+    if cut > max {
+        cut = max
+        while cut > 0 && text.byte(cut) != ' ' { cut -= 1 }
+    }
+    let two = cut < text.len()
+    let h: i64 = if two { 24 } else { 14 }
+    s.frame(8, VIEW_H - h - 6, VIEW_W - 16, h)
+    let y = VIEW_H - h - 2
+    s.text(12, y, text[0..cut], wander.art.WHITE)
+    if two { s.text(12, y + 10, text[(cut + 1)..text.len()], wander.art.WHITE) }
+}
+
+priv fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv fn Screen.big_text(mut s: Screen, y: i64, text: str, color: u8, zoom: i64) {
+    let x = (VIEW_W - text.len().to_i64() * 6 * zoom) / 2
+    for i in 0..text.len() {
+        let glyph = (text.byte(i) - ' ').to_u64() * 5
+        for col in 0..5 {
+            let bits = wander.art.FONT[glyph + col].to_u64()
+            for row in 0..7 {
+                if (bits >> row) & 1 == 1 { s.fill(x + (i * 6 + col).to_i64() * zoom, y + row.to_i64() * zoom, zoom, zoom, color) }
+            }
+        }
+    }
+}
+
+priv fn Screen.banner(mut s: Screen, text: str, color: u8) {
+    s.fill(0, 9, VIEW_W, 49, wander.art.INK)
+    s.fill(0, 11, VIEW_W, 1, color)
+    s.fill(0, 55, VIEW_W, 1, color)
+    s.big_text(19, text, wander.art.RUST, 5)
+    s.big_text(16, text, color, 5)
+}
+
+pub fn Screen.draw(mut s: Screen, g: Game) {
+    if g.mode == .Map {
+        s.fill(0, 0, VIEW_W, VIEW_H, wander.art.INK)
+        s.frame(8, 16, 128, 128)
+        s.chart(g, 8, 16, 128, 128, 0, 0)
+        let pct = g.explored()
+        let n = g.found_count()
+        s.text(146, 18, "THE ISLAND", wander.art.GOLD)
+        s.text(146, 34, "SEEN  $pct%", wander.art.WHITE)
+        s.text(146, 46, "RELICS $n/5", wander.art.WHITE)
+        s.fill(146, 66, 4, 4, wander.art.RED)
+        s.text(154, 64, "YOU", wander.art.ICE)
+        s.fill(146, 78, 4, 4, wander.art.TEAL)
+        s.text(154, 76, "CAMP", wander.art.ICE)
+        s.fill(146, 90, 4, 4, wander.art.GOLD)
+        s.text(154, 88, "RELIC", wander.art.ICE)
+        s.text(146, 136, "M: BACK", wander.art.STONE)
+        return
+    }
+    let limit = SIZE * TILE
+    let camx = std.num.clamp(g.x / SUB - VIEW_W / 2, 0, limit - VIEW_W)
+    let camy = std.num.clamp(g.y / SUB - VIEW_H / 2, 0, limit - VIEW_H)
+    s.ground(g, camx, camy)
+    let home = g.world.spawn
+    s.gate(g, home.x * TILE - camx, home.y * TILE - camy)
+    s.standing(g, camx, camy)
+    s.fog(g, camx, camy)
+    match g.mode {
+        .Title => {
+            s.banner("WANDER", wander.art.GOLD)
+            s.text_mid(118, "ARROWS OR WASD: WALK   M: MAP", wander.art.WHITE)
+            if (g.ticks / 30) % 2 == 0 { s.text_mid(136, "PRESS SPACE", wander.art.TEAL) }
+        }
+        .Won => {
+            let secs = g.play_ticks / 60
+            let m = secs / 60
+            let sec = two_digits(secs % 60)
+            let pct = g.explored()
+            s.banner("HOME", wander.art.TEAL)
+            s.text_mid(112, "ALL FIVE RELICS IN $m:$sec", wander.art.WHITE)
+            s.text_mid(124, "$pct% OF THE ISLAND SEEN", wander.art.WHITE)
+            if (g.ticks / 30) % 2 == 0 { s.text_mid(142, "SPACE: NEW ISLAND", wander.art.GOLD) }
+        }
+        _ => s.hud(g),
+    }
+}
+
+/// Expands palette indices to `SCALE`-times larger BGRA pixels in `out`.
+pub fn Screen.expand(s: Screen, mut out: Vec<u8>) {
+    let w = VIEW_W.to_u64()
+    let stride = w * SCALE * 4
+    for y in 0..VIEW_H.to_u64() {
+        for x in 0..w {
+            let rgb = wander.art.PALETTE[s.px[y * w + x].to_u64()]
+            let b = (rgb & 255).to_u8()
+            let g = ((rgb >> 8) & 255).to_u8()
+            let r = ((rgb >> 16) & 255).to_u8()
+            for sy in 0..SCALE {
+                let o = (y * SCALE + sy) * stride + x * SCALE * 4
+                for sx in 0..SCALE {
+                    out[o + sx * 4] = b
+                    out[o + sx * 4 + 1] = g
+                    out[o + sx * 4 + 2] = r
+                    out[o + sx * 4 + 3] = 255
+                }
+            }
+        }
+    }
+}
