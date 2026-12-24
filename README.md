@@ -2,6 +2,8 @@
 
 An 8-bit exploration game in Blood. Every island is generated from a seed.
 
+![Walking from camp through forest and snow to a shrine, finding a relic, then opening the map](demo.gif)
+
     blood build wander.main -o ./wander
     ./wander          # a random island
     ./wander 7        # the island with seed 7
