@@ -1,5 +1,5 @@
 /// The window, keyboard and 60 Hz loop. `wander [SEED]` plays;
-/// `wander --shots DIR` renders the main screens offscreen as PNGs and exits.
+/// `wander --shots DIR [SEED]` renders the main screens offscreen as PNGs and exits.
 namespace wander
 
 const WIN_W: f32 = 960.0
@@ -176,7 +176,7 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock } {
     let args = std.os.args()
     provide { ui.WindowHost } {
-        if args.len() >= 2 && args[0] == "--shots" { return shots(args[1], 7) }
+        if args.len() >= 2 && args[0] == "--shots" { return shots(args[1], if args.len() > 2 { std.num.parse_u64(args[2]) ?? 7 } else { 7 }) }
         let picked = std.sys.Clock.now() / 1000 % 100_000
         let seed = if args.len() > 0 { std.num.parse_u64(args[0]) ?? picked } else { picked }
         play(seed)

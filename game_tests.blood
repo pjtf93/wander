@@ -97,8 +97,13 @@ test "headings" {
     assert wander.heading(o, wander.Spot { x: 10, y: 52 }) == "WEST"
 }
 
-test "every screen draws" {
-    let g = wander.Game.new(5)
+test "every screen draws in both seasons" {
+    draw_all(5)
+    draw_all(6)
+}
+
+priv fn draw_all(seed: u64) {
+    let g = wander.Game.new(seed)
     let s = wander.Screen.new()
     s.draw(g)
     g.confirm()
@@ -107,5 +112,5 @@ test "every screen draws" {
     s.draw(g)
     g.mode = .Won
     s.draw(g)
-    for p in s.px { assert p < 24 }
+    for p in s.px { assert p.to_u64() < wander.art.PALETTE.len() }
 }

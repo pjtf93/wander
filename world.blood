@@ -12,6 +12,9 @@ pub enum Ground { Deep, Shallow, Sand, Grass, Forest, Desert, Snow, Rock, Ruin }
 pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed }
 
 @derive(Copy, Eq)
+pub enum Season { Summer, Autumn }
+
+@derive(Copy, Eq)
 pub struct Spot { pub x: i64, pub y: i64 }
 
 pub struct World {
@@ -60,6 +63,9 @@ priv fn layered(x: i64, y: i64, cell: i64, salt: u64) -> f64 {
 pub fn inside(x: i64, y: i64) -> bool { x >= 0 && y >= 0 && x < SIZE && y < SIZE }
 
 pub fn at(x: i64, y: i64) -> u64 { (y * SIZE + x).to_u64() }
+
+/// Seasons alternate from one seed to the next, so each win leads into the other one.
+pub fn World.season(w: World) -> Season { if w.seed % 2 == 0 { .Autumn } else { .Summer } }
 
 pub fn World.ground_at(w: World, x: i64, y: i64) -> Ground {
     if inside(x, y) { w.ground[at(x, y)] } else { .Deep }

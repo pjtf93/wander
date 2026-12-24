@@ -2,10 +2,18 @@
 namespace wander.art
 
 /// The whole game is drawn with these colours. The index is what a screen pixel stores.
-pub const PALETTE: [u32; 24] = [
+pub const PALETTE: [u32; 64] = [
     0x14101f, 0x2b2440, 0x1f3a6e, 0x2f6fa8, 0x7cc6d6, 0x1e4d3a, 0x3a8049, 0x7bb553,
     0xe6c98a, 0xc79f5e, 0xd9824a, 0xa14b35, 0xf2f0e4, 0xb9d3dd, 0x7d7a8c, 0x4d4a63,
     0xf0b48a, 0xffd24a, 0xd8394b, 0x6b4230, 0x4fe0b5, 0xdda35f, 0x2c6640, 0x9d9aa8,
+    // Leaves from light to dark, then bark, cloak, scarf, fox and gold.
+    0xd6e06c, 0x9cc652, 0x5fa048, 0x3a7a4c, 0x26564e, 0x1b3540, 0xa8744a, 0x432a38, 0x8f97de,
+    0x5c60b0, 0x3f3c7c, 0x221c3e, 0xf4704a, 0xbf3a46, 0xc9806a, 0xf2a35e, 0xfff09a, 0xc9862e,
+    // Autumn: meadow, meadow shade, leaf litter, litter shade, then red, orange and gold leaves.
+    0xb0a04a, 0x8c8038, 0x8f5a35, 0x70432c,
+    0xf0885a, 0xd9543a, 0xb5383a, 0x862c3c, 0x5c2440, 0x3a1c36,
+    0xffc765, 0xf2973c, 0xd06d2c, 0x9c4a30, 0x6b3238, 0x40213a,
+    0xfff09a, 0xf7cf4a, 0xd9a032, 0xa87330, 0x744c38, 0x432f3e,
 ]
 
 pub const INK: u8 = 0
@@ -29,6 +37,15 @@ pub const TEAL: u8 = 20
 pub const CLAY: u8 = 21
 pub const MOSS: u8 = 22
 pub const STONE: u8 = 23
+pub const LEAVES: u8 = 24
+pub const BARK: u8 = 31
+pub const SPARK: u8 = 40
+pub const MEADOW: u8 = 42
+pub const MEADOW_SHADE: u8 = 43
+pub const LITTER: u8 = 44
+pub const LITTER_SHADE: u8 = 45
+/// First of three autumn leaf ramps, six colours each, in the order of `LEAVES`.
+pub const AUTUMN_LEAVES: u8 = 46
 pub const CLEAR: u8 = 255
 
 /// The palette index a sprite letter stands for.
@@ -37,84 +54,474 @@ pub fn ink(c: u8) -> u8 {
         'k' => 0, 'n' => 1, 'w' => 2, 'b' => 3, 'c' => 4, 'd' => 5, 'g' => 6, 'l' => 7,
         's' => 8, 'a' => 9, 'o' => 10, 'r' => 11, 'h' => 12, 'i' => 13, 'm' => 14, 't' => 15,
         'e' => 16, 'y' => 17, 'R' => 18, 'u' => 19, 'p' => 20, 'v' => 21, 'q' => 22, 'x' => 23,
+        'A' => 24, 'B' => 25, 'C' => 26, 'D' => 27, 'E' => 28, 'F' => 29, 'G' => 30, 'I' => 31, 'J' => 32, 'L' => 33, 'M' => 34, 'N' => 35, 'P' => 36, 'Q' => 37, 'S' => 38, 'T' => 39, 'V' => 40, 'W' => 41,
         _ => CLEAR,
     }
 }
 
-// Rows 8 wide are the left half of a symmetric sprite; the drawing code mirrors them.
-
-pub const OAK: [str; 22] = [
-    ".....kkk", "...kkgll", "..kggllg", ".kggllgg", ".kglgggl", "kggggglg", "kgqgglgg", "kgggqggg",
-    "kqggggqg", "kgqggggg", "kqqgqggq", ".kqqgqgg", ".kqqqqqg", "..kkqqdq", "....kkdd", "......ku",
-    "......ku", "......ku", ".....kuu", ".....kuu", "....kkkk", "........",
+/// Three leafy trees. Light always comes from the top left.
+pub const TREES: [[str; 26]; 3] = [
+    [
+        "....................",
+        ".........EF.........",
+        "......EEEABEEF......",
+        "....EEEBAABBCEEF....",
+        "...EABBCBBBCBBCCF...",
+        "..EAABBCCCCBBBBCF...",
+        "..EBBBBBBBCCBBCCDF..",
+        "..EBBBBBBBCCDCCCDF..",
+        "..EBBCCBBBCCDCDDDF..",
+        ".EABBCCCCCCDDDCCCDF.",
+        ".EBBBBBCCDDCCCDCCDF.",
+        ".EBBBBBBCDCBCCDDDDF.",
+        ".FCCCBBCCCCCCCDDDEF.",
+        "..FDCCCCDCDCCDDEEF..",
+        "...EDDDCBCCDDDEEF...",
+        "...FEDDCCCCDEEEEF...",
+        "....FFEDCDDDEEFF....",
+        "......FFFDDFFF......",
+        "........IFFII.......",
+        "........IIIII.......",
+        "........IIIuI.......",
+        "........IGuuI.......",
+        "........IGuuI.......",
+        ".......IGuuuuI......",
+        ".......IGuuuuI......",
+        "........IIIII.......",
+    ],
+    [
+        "....................",
+        ".......EEEEEF.......",
+        "......EBAABBCF......",
+        ".....EEBBBBBCDF.....",
+        "....EABBBBCCBCEF....",
+        "....EAABBCBBBCCF....",
+        "...EBBBBCCBBBCCDF...",
+        "...EBBBCBBCCCCDDF...",
+        "...EBBCCBBBCDCCDF...",
+        "..EBABBCBBCCCBCCF...",
+        "..EBBBCCDCCCCCCDDF..",
+        "..FCCCCBBCCDDCDDDF..",
+        "...ECCCBBCCDCDDDF...",
+        "...EBBCDCCDCCCDDF...",
+        "...EBBCDDDDCCCDDF...",
+        "...FCCCDEDDDDDDEF...",
+        "....FFDDEEEDDDEF....",
+        "......FEEEEEEFF.....",
+        ".......FFFFFF.......",
+        "........IIIII.......",
+        "........IIIII.......",
+        "........IGuuI.......",
+        "........IGuuI.......",
+        ".......IGuuuuI......",
+        ".......IGuuuuI......",
+        "........IIIII.......",
+    ],
+    [
+        "....................",
+        "....................",
+        "....................",
+        ".......F...EEF......",
+        ".....EEBEEEABBEF....",
+        "....EAABBBBBBBCF....",
+        "...EBBBBBCBBBCCDF...",
+        "..EBBCBBBBCCCCBCCF..",
+        ".EAABBCBABBCDCBBCDF.",
+        ".EBBBCCBBBBCDDCCCDF.",
+        ".EBBBCCCCCCCDDCCDDF.",
+        ".ECCBBBCDCDCCCDDDDF.",
+        ".EEBBBBCDCDCBCDDEEF.",
+        ".FECBBCCBCCDCCDDEEF.",
+        "..FCCCCCCCCDEDDEEF..",
+        "...FDDDDCCDDEDEEF...",
+        "....FFFDDDDEEFFF....",
+        ".......FFFFFF.......",
+        "........IIIII.......",
+        "........IIIII.......",
+        "........IGuuI.......",
+        "........IGuuI.......",
+        "........IGuuI.......",
+        ".......IGuuuuI......",
+        ".......IGuuuuI......",
+        "........IIIII.......",
+    ],
 ]
 
-pub const PINE_TREE: [str; 23] = [
-    ".......k", "......kh", "......kh", ".....khh", ".....kdh", "....kddg", "...khhdd", "...kkhdg",
-    "....kddg", "...kddgd", "..khhddg", ".khhhhdd", ".kkddhdg", "...kddgd", "..kdddgd", ".khhddgd",
-    "khhhhddg", "kkkdddgd", "..kkkkkd", "......ku", "......ku", ".....kkk", "........",
+pub const PINE_TREE: [str; 27] = [
+    "..................",
+    "........FF........",
+    "........FF........",
+    ".......FhDF.......",
+    ".......FhhF.......",
+    "......FhDDiF......",
+    "......FhhDiF......",
+    ".....FhDhDEiF.....",
+    ".....FDFDEFEF.....",
+    ".....FFFFFFFF.....",
+    "......FhhDiF......",
+    ".....FhhhDiiF.....",
+    ".....FhhDDEiF.....",
+    "....FhhDDDEEiF....",
+    "...FhhhDDDEEiiF...",
+    "...FFDDFEEFEEFF...",
+    "..FF.FFhFFiFF.FF..",
+    "....FhhhDDDiiF....",
+    "....FChDDDDEEF....",
+    "...FhhDDDDDEEiF...",
+    "..FhCCDDDDDEEEiF..",
+    ".FDDFDDFEEFEEFEEF.",
+    "F.FF.FFIFFuFF.FF.F",
+    ".......IGuuI......",
+    ".......IGuuI......",
+    ".......IGuuI......",
+    "......IIIIIII.....",
 ]
 
-pub const CACTUS: [str; 18] = [
-    "......kk", ".....kgl", ".....kgl", ".....kgl", "..kk.kgg", ".kglkkgl", ".kglkkgl", ".kggggql",
-    ".kqggggl", "..kkkqgg", ".....kgl", ".....kql", ".....kgl", ".....kgg", ".....kql", ".....kqg",
-    "....kkkk", "........",
+pub const CACTUS: [str; 17] = [
+    ".......yP.......",
+    "......FFFFF.....",
+    ".....FBCDDF.....",
+    ".....FBCDEF.....",
+    ".FF..FBCDEF.....",
+    "FBDF.FBCDEF.FF..",
+    "FBDF.FBCDEFFBDF.",
+    "FBDFFFBCDEFFBDF.",
+    "FBCDDDBCDEFFBDF.",
+    ".FDDEFBCDEDDDEF.",
+    "..FFFFBCDEDDEF..",
+    ".....FBCDEFFF...",
+    ".....FBCDEF.....",
+    ".....FBCDEF.....",
+    ".....FBCDEF.....",
+    ".....FBCDEF.....",
+    "....FFFFFFFF....",
 ]
 
-pub const BOULDER: [str; 12] = [
-    "................", "....kkkkkk......", "...kxxxxxmkk....", "..kxxhxxmmmmk...", ".kxxxxxmmmmmtk..", ".kxxxmmmmmtmtk..",
-    "kxxmmmmmmmmttk..", "kxmmmtmmmmtttk..", "kmmmmmmmttttk...", ".kttmttttttkk...", "..kkkkkkkkk.....", "................",
+pub const BOULDER: [str; 11] = [
+    "....tttttt......",
+    "..ttixxxxxtt....",
+    ".tihixxxxmmmtt..",
+    ".tixxxxxmmmmmtN.",
+    "tixxxxmmmmmmttN.",
+    "txxxmmmtmmmttttN",
+    "txmmmmtmmmtttttN",
+    "NmmmmmmmmttttttN",
+    "NtmmmmmttttttMMN",
+    ".NtttttttttMMMN.",
+    "..NNNNNNNNNNNN..",
 ]
 
-pub const PILLAR: [str; 22] = [
-    "..kkkkkk", "..kxxxhx", "..kmxxxx", "...kkkkk", "...kmxxx", "...kmxxh", "...kmxmx", "...kmxmx",
-    "...ktxmx", "...kmxmx", "...kmxmx", "...kmxmx", "...ktxxx", "...kmxmx", "...kmxmx", "...kmxmx",
-    "..kkkkkk", "..kmxxxx", "..ktmmmm", "..kkkkkk", "........", "........",
+pub const PILLAR: [str; 20] = [
+    "..NNNNNNNNNNNN..",
+    "..NxxxhxxhmmmN..",
+    "..NxxxxxxxmmtN..",
+    "...NNNNNNNNNN...",
+    "...NxxxxxxmtN...",
+    "...NxxxhhxmtN...",
+    "...NxxmxxmmtN...",
+    "...NxxmxxmmtN...",
+    "...NtxmxxmmMN...",
+    "...NxxmxxmmtN...",
+    "...NxxmxxmmtN...",
+    "...NxxmxxmmtN...",
+    "...NtxxxxxmMN...",
+    "...NxxmxxmmtN...",
+    "...NxxmxxmmtN...",
+    "...NxxmxxmmtN...",
+    "..NNNNNNNNNNNN..",
+    "..NxxxxxxxmmtN..",
+    "..NtxmmmmmttMN..",
+    "..NNNNNNNNNNNN..",
 ]
 
-pub const LORE: [str; 17] = [
-    ".....kkk", "...kkxxh", "..kxxxxx", "..kxmmmm", ".kxmmmmp", ".kxmmmpm", ".kxmmpmp", ".kmmmmpm",
-    ".kxmmmmp", ".kmmmmmm", ".kmmmppp", ".kmtmmmm", ".kmmmmpp", ".kttmmtm", "kgkttttt", "lgkkkkkk", "........",
+pub const LORE: [str; 16] = [
+    ".....NNNNNN.....",
+    "...NNxxhhxmNN...",
+    "..NxxxxxxxmmmN..",
+    "..NxxmmmmmttmN..",
+    ".NxxxmmppmtttmN.",
+    ".NxxxmpmmptttmN.",
+    ".NxxxpmppmpttmN.",
+    ".NxxxmpmmpttttN.",
+    ".NxxxmmppmtttmN.",
+    ".NxxxmmmmmttttN.",
+    ".NxxxpppppptttN.",
+    ".NxtxmmmmmttMtN.",
+    ".NxxxmppppttttN.",
+    ".NttxmtmmtttMMN.",
+    "NDNtttttttMMMNDN",
+    "BDNNNNNNNNNNNNDB",
 ]
 
 pub const FLOWER: [str; 8] = [
-    "..........", "...h......", "..hyh.....", "...h....h.", "...d...hyh", ".......dh.", "........d.", "..........",
+    "..........",
+    "...h......",
+    "..hyh.....",
+    "...h....h.",
+    "...d...hyh",
+    ".......dh.",
+    "........d.",
+    "..........",
 ]
 
-pub const REED: [str; 9] = [
-    "............", "..u.....u...", "..u..u..u...", ".gu..u..g...", ".g...g..g.g.", ".g.g.g.g.g..", "..gg.g.gg...", "...ggggg....", "............",
+/// The part of the reeds that sways.
+pub const REED_TOPS: [str; 5] = [
+    "............",
+    "..u.....u...",
+    "..u..u..u...",
+    ".gu..u..g...",
+    ".g...g..g.g.",
 ]
 
-pub const HERO_DOWN: [str; 16] = [
-    "....kkkkkk......", "...kRRRRRRk.....", "..kRRRRRRRRk....", "..kRoRRRRRRk....", "..kkkkkkkkkk....", "..kuueeeeuuk....", "..kuekeekeuk....", "...keeeeeek.....",
-    "...kksssskk.....", "..kbyssssybk....", ".kebbyyyybbek...", ".kebbbbbbbbek...", "..kkbwwwwbkk....", "...kwwkkwwk.....", "...kuuk.kuuk....", "...kkkk.kkkk....",
+pub const REED_ROOTS: [str; 4] = [
+    ".g.g.g.g.g..",
+    "..gg.g.gg...",
+    "...ggggg....",
+    "............",
 ]
 
-pub const HERO_UP: [str; 16] = [
-    "....kkkkkk......", "...kRRRRRRk.....", "..kRRRRRRRRk....", "..kRRRRRRRRk....", "..kkkkkkkkkk....", "..kuuuuuuuuk....", "..kuuuuuuuuk....", "...kuuuuuuk.....",
-    "...kkauuakk.....", "..kbauuuuabk....", ".kebauyyuabek...", ".kebauuuuabek...", "..kkbaaaabkk....", "...kwwkkwwk.....", "...kuuk.kuuk....", "...kkkk.kkkk....",
+pub const HERO_FRONT: [str; 16] = [
+    "......NNNN......",
+    "....NNJJLLNN....",
+    "...NJJJLLLLLN...",
+    "..NJJLLLLLLLMN..",
+    "..NJLNNNNNNLMN..",
+    "..NLNeeeeeSNMN..",
+    "..NLNeNeeNSNMN..",
+    "..NLNeNeeNSNMN..",
+    "..NMLNeeeSNMMN..",
+    "...NPPPPPPQQN...",
+    "..NLQPPPQQQQMN..",
+    ".NJLLLPQNLLLMMN.",
+    ".NLLLLPQNLLLMMN.",
+    ".NeNLLLLLLLMNSN.",
+    "..NNMLLLLLMMNN..",
+    "...NMMMMMMMMN...",
+]
+
+pub const HERO_BACK: [str; 16] = [
+    "......NNNN......",
+    "....NNJJLLNN....",
+    "...NJJJLLLLLN...",
+    "..NJJLLLLLLLMN..",
+    "..NJLLLLLLLLMN..",
+    "..NJLLLLLLLMMN..",
+    "..NLLLLLLLLMMN..",
+    "..NLLLLLLLLMMN..",
+    "..NMLLLLLLMMMN..",
+    "...NPPPPPPQQN...",
+    "..NLNNNNNNNNMN..",
+    ".NJNGGGuuuuINMN.",
+    ".NLNGuyyuuuINMN.",
+    ".NeNuuuuuuIINSN.",
+    "..NNuuuuuIIINN..",
+    "...NNNNNNNNNN...",
 ]
 
 pub const HERO_SIDE: [str; 16] = [
-    "....kkkkkk......", "...kRRRRRRk.....", "..kRRRRRRRRk....", "..kRRRRRRRok....", "..kkkkkkkkkkk...", "..kuuueeeek.....", "..kuueeekek.....", "...kueeeeek.....",
-    "..kkksssskk.....", ".kaakbyyyyk.....", ".kuakbbebbk.....", ".kaakbbebbk.....", "..kkkbwwwk......", "....kwwwwk......", "....kuuuuk......", "....kkkkkk......",
+    "......NNNNN.....",
+    "....NNJJLLLN....",
+    "...NJJJLLLLLN...",
+    "..NJJLLLLLLLN...",
+    ".NNJLLLLNNNNN...",
+    "..NLLLLNeeeeN...",
+    "..NLLLLNeeNeN...",
+    "..NMLLLNeeNeeN..",
+    "..NMMLLNSeeeN...",
+    "...NPPPPPPQN....",
+    "..NNNJLLLPQN....",
+    ".NGuINLLLLLMN...",
+    ".NuuINLLLLLMN...",
+    ".NuuINLLLLLMN...",
+    "..NNINMLLLMMN...",
+    "....NMMMMMMN....",
 ]
 
-/// Replaces the last three rows of a hero sprite while a foot is lifted.
-pub const STEP_FRONT: [str; 3] = ["...kwwkkuuk.....", "...kuuk.kkk.....", "...kkkk........."]
-pub const STEP_SIDE: [str; 3] = ["...kwwkkwwk.....", "..kuuk..kuuk....", "..kkk....kkk...."]
-
-pub const FOX: [str; 9] = [
-    "..........kk.k..", "kk.......koko...", "khk......koooook", "kook.kkkkkookook", ".kookooooooohhk.", "..kkoooooooohk..", "...kooohhook....", "...kok..kok.....", "...kk...kk......",
+pub const LEGS_STAND: [str; 2] = [
+    "...NuuN..NuuN...",
+    "...NNNN..NNNN...",
 ]
 
-/// Five relics, one per shrine.
-pub const RELIC_SPRITES: [[str; 10]; 5] = [
-    ["...k..k...", "..kykkyk..", "...kyyk...", ".kkyyyykk.", "kyyyhyyyyk", "kyyyyyyyyk", ".kkyyyykk.", "...kyyk...", "..kykkyk..", "...k..k..."],
-    ["...kkkk...", "..khhkk...", ".khhk.....", ".khk......", "khhk......", "khhk......", ".khhk...k.", ".kihhkkhk.", "..kiihhk..", "...kkkk..."],
-    [".kk....kk.", "kllk..kllk", "kglk..klgk", ".kglkklgk.", "..kgllgk..", "...kggk...", "...kggk...", "...kggk...", "..kuuuuk..", "...kkkk..."],
-    ["....kk....", "...kcck...", "...kcck...", "..kcccck..", ".kbhcccck.", ".kbhcccck.", "kbbccccbbk", "kbbbccbbbk", ".kbbbbbbk.", "..kkkkkk.."],
-    ["....kk....", "...kRk....", "...kRRk...", ".k.kRoRk..", "kRkRoooRk.", "kRRoyyoRk.", "kRoyyyyoRk", "kRoyhhyoRk", ".kRoyyoRk.", "..kkkkkk.."],
+/// The other foot is this one flipped.
+pub const LEGS_STEP: [str; 2] = [
+    "...NuuNNNNNN....",
+    "...NNNN.........",
+]
+
+/// Feet pass under a body raised by one pixel.
+pub const LEGS_PASS: [str; 3] = [
+    "...NMMN..NMMN...",
+    "...NuuN..NuuN...",
+    "...NNNN..NNNN...",
+]
+
+pub const SIDE_STAND: [str; 2] = [
+    ".....NuuuN......",
+    ".....NNNNN......",
+]
+
+pub const SIDE_STRIDES: [[str; 2]; 2] = [
+    [
+        "...NIIN.NuuN....",
+        "...NNN...NNNN...",
+    ],
+    [
+        "...NuuN.NIIN....",
+        "...NNN...NNNN...",
+    ],
+]
+
+pub const SIDE_PASS: [str; 3] = [
+    ".....NMMMN......",
+    "....NNNuuN......",
+    "......NNNNN.....",
+]
+
+/// The scarf's loose end, two flutters.
+pub const SCARF: [[str; 4]; 2] = [
+    [
+        ".NNN",
+        "NPPP",
+        "NQQN",
+        ".NN.",
+    ],
+    [
+        "....",
+        ".NNN",
+        "NPPP",
+        "NQNN",
+    ],
+]
+
+pub const HAND: [str; 2] = [
+    "NLeN",
+    ".NN.",
+]
+
+/// The left and right arm swung forward, seen from the front or back.
+pub const RAISED_ARMS: [[str; 2]; 2] = [
+    [
+        "NeN",
+        "NNL",
+    ],
+    [
+        "NSN",
+        "MNN",
+    ],
+]
+
+pub const EYELIDS: [str; 1] = ["eeeee"]
+
+pub const FOX_STAND: [str; 11] = [
+    "...........I..I...",
+    "..........IoIIoI..",
+    ".III......IToooI..",
+    "IhhTI.IIIIITooNoI.",
+    "IhTooITTTTTooohhNI",
+    ".IooooToooooohhI..",
+    "..IIrooooooorhI...",
+    "....IroorrooohI...",
+    "....IrIIIIrroI....",
+    "....IrI...IrI.....",
+    "....II....II......",
+]
+
+pub const FOX_RUN: [[str; 11]; 2] = [
+    [
+        "...........I..I...",
+        "..........IoIIoI..",
+        ".III......IToooI..",
+        "IhhTI.IIIIITooNoI.",
+        "IhTooITTTTTooohhNI",
+        ".IooooToooooohhI..",
+        "..IIrooooooorhI...",
+        "....IroorrooohI...",
+        "...IrIIIIIIIroI...",
+        "..IrI.......IrI...",
+        "..II.........II...",
+    ],
+    [
+        "...........I..I...",
+        ".III......IoIIoI..",
+        "IhhTI.....IToooI..",
+        "IhTooIIIIIITooNoI.",
+        ".ITooITTTTTooohhNI",
+        ".IooooToooooohhI..",
+        "..IIrooooooorhI...",
+        "....IroorrooohI...",
+        "....IIrIIrIroI....",
+        ".....IrIIrIrI.....",
+        "......II.II.II....",
+    ],
+]
+
+/// Five relics, one per shrine: sun, moon, seed, bell and ember.
+pub const RELIC_SPRITES: [[str; 11]; 5] = [
+    [
+        ".....I.....",
+        ".II.IyI.II.",
+        ".IyIyyyIyI.",
+        "..IyVVyyI..",
+        ".IyVVyyyWI.",
+        "IyyVyyyyWyI",
+        ".IyyyyyWWI.",
+        "..IyyyWWI..",
+        ".IyIWWWIyI.",
+        ".II.IWI.II.",
+        ".....I.....",
+    ],
+    [
+        "....NNNN...",
+        "..NNhhN....",
+        ".NhhiN.....",
+        ".NhiN......",
+        "NhhiN......",
+        "NhhiN......",
+        "NhhiN....N.",
+        ".NhiiN..NiN",
+        ".NhhiiNNimN",
+        "..NNiiiimN.",
+        "....NNNNN..",
+    ],
+    [
+        ".....IBB...",
+        "....IIBCB..",
+        "..IIGGuII..",
+        ".IGGuGuuuI.",
+        ".IGuGuuuII.",
+        ".IIIIIIIII.",
+        ".IVyyyWWWI.",
+        ".IyyyyWWWI.",
+        "..IyyWWWI..",
+        "...IyWWI...",
+        "....III....",
+    ],
+    [
+        "....NNN....",
+        "....N.N....",
+        "...NNNNN...",
+        "..NhccbbN..",
+        "..NhccbbN..",
+        "..NhccbbN..",
+        ".NhcccbbbN.",
+        ".NhcccbbwN.",
+        "NhccccbbbwN",
+        "NNNNNNNNNNN",
+        "....NyWN...",
+    ],
+    [
+        ".....Q.....",
+        "....QPQ....",
+        "....QPQ.Q..",
+        "..Q.QPPQQ..",
+        ".QQQPPPPQ..",
+        ".QPPPyPPPQ.",
+        "QPPyyyyPPQ.",
+        "QPyyVVyyPQ.",
+        "QPyVhhVyPQ.",
+        ".QPyVVyPQ..",
+        "..QQQQQQ...",
+    ],
 ]
 
 /// 5 by 7 glyphs, one byte per column with the top pixel in bit 0: space to `Z`.

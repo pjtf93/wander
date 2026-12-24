@@ -19,22 +19,20 @@ pub fn Screen.fill(mut s: Screen, x: i64, y: i64, w: i64, h: i64, color: u8) {
     }
 }
 
-/// Draws sprite rows with their top left at (x, y). `mirror` completes half-width rows.
-priv fn Screen.sprite(mut s: Screen, rows: [str], x: i64, y: i64, mirror: bool, flip: bool) {
+/// Draws sprite rows with their top left at (x, y).
+pub fn Screen.sprite(mut s: Screen, rows: [str], x: i64, y: i64, flip: bool) { s.leafy(rows, x, y, flip, wander.art.LEAVES) }
+
+/// `Screen.sprite` with the six leaf colours swapped for the ramp starting at `ramp`.
+pub fn Screen.leafy(mut s: Screen, rows: [str], x: i64, y: i64, flip: bool, ramp: u8) {
     for r in 0..rows.len() {
         let row = rows[r]
         let n = row.len()
         for c in 0..n {
             let color = wander.art.ink(row.byte(c))
             if color == wander.art.CLEAR { continue }
-            let yy = y + r.to_i64()
-            let cx = c.to_i64()
-            if mirror {
-                s.dot(x + cx, yy, color)
-                s.dot(x + 2 * n.to_i64() - 1 - cx, yy, color)
-            } else {
-                s.dot(if flip { x + n.to_i64() - 1 - cx } else { x + cx }, yy, color)
-            }
+            if color >= wander.art.LEAVES && color < wander.art.LEAVES + 6 { color = color - wander.art.LEAVES + ramp }
+            let cx = if flip { n - 1 - c } else { c }
+            s.dot(x + cx.to_i64(), y + r.to_i64(), color)
         }
     }
 }
@@ -60,8 +58,13 @@ priv fn Screen.text_mid(mut s: Screen, y: i64, text: str, color: u8) {
 }
 
 /// One pixel of ground, textured from the tile's own hash.
-priv fn ground_pixel(g: Ground, wx: i64, wy: i64, ticks: u64) -> u8 {
+priv fn ground_pixel(g: Ground, season: Season, wx: i64, wy: i64, ticks: u64) -> u8 {
     let grain = hash(wx / 2, wy, 9) % 64
+    if season == .Autumn && g == .Grass { return if grain < 5 { wander.art.MEADOW_SHADE } else { wander.art.MEADOW } }
+    if season == .Autumn && g == .Forest {
+        // Three grains in 64 are fallen leaves: one red, one orange, one gold.
+        return if grain < 7 { wander.art.LITTER_SHADE } else if grain > 60 { wander.art.AUTUMN_LEAVES + 1 + ((grain - 61) * 6).to_u8() } else { wander.art.LITTER }
+    }
     match g {
         .Deep => {
             let wave = (wx + (wy / 6) * 11 + (ticks / 14).to_i64()) % 34
@@ -107,6 +110,7 @@ priv fn ground_under(w: World, wx: i64, wy: i64) -> Ground {
 priv fn soft(g: Ground) -> bool { g is .Sand | .Grass | .Forest | .Desert | .Snow }
 
 priv fn Screen.ground(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let season = g.world.season()
     for sy in 0..VIEW_H {
         let wy = camy + sy
         for sx in 0..VIEW_W {
@@ -118,7 +122,7 @@ priv fn Screen.ground(mut s: Screen, g: Game, camx: i64, camy: i64) {
                 continue
             }
             let kind = ground_under(g.world, wx, wy)
-            let color = ground_pixel(kind, wx, wy, g.ticks)
+            let color = ground_pixel(kind, season, wx, wy, g.ticks)
             // Surf where water meets land above it.
             if kind == .Shallow && wy % TILE < 3 && !(g.world.ground_at(tx, ty - 1) is .Shallow | .Deep) {
                 color = if wy % TILE == 2 { wander.art.FOAM } else { wander.art.DUNE }
@@ -152,38 +156,6 @@ priv fn Screen.fog(mut s: Screen, g: Game, camx: i64, camy: i64) {
 
 priv fn hidden(g: Game, x: i64, y: i64) -> bool { inside(x, y) && !g.seen[at(x, y)] }
 
-priv fn Screen.prop(mut s: Screen, p: Prop, x: i64, y: i64) {
-    // Tall sprites stand on their tile's bottom edge and overlap the tile behind.
-    match p {
-        .Nothing => {}
-        .Oak => s.sprite(wander.art.OAK, x, y - 6, true, false),
-        .Pine => s.sprite(wander.art.PINE_TREE, x, y - 7, true, false),
-        .Cactus => s.sprite(wander.art.CACTUS, x, y - 2, true, false),
-        .Boulder => s.sprite(wander.art.BOULDER, x + 1, y + 3, false, false),
-        .Pillar => s.sprite(wander.art.PILLAR, x, y - 6, true, false),
-        .Stone => s.sprite(wander.art.LORE, x, y - 1, true, false),
-        .Flower => s.sprite(wander.art.FLOWER, x + 3, y + 4, false, false),
-        .Reed => s.sprite(wander.art.REED, x + 2, y + 5, false, false),
-    }
-}
-
-priv fn Screen.hero(mut s: Screen, g: Game, x: i64, y: i64) {
-    let stepping = g.walking && (g.ticks / 8) % 2 == 0
-    let top = y - 13
-    s.fill(x - 5, y + 1, 10, 2, wander.art.NIGHT)
-    match g.facing {
-        .Down => s.sprite(wander.art.HERO_DOWN, x - 7, top, false, false),
-        .Up => s.sprite(wander.art.HERO_UP, x - 7, top, false, false),
-        .Left => s.sprite(wander.art.HERO_SIDE, x - 8, top, false, true),
-        .Right => s.sprite(wander.art.HERO_SIDE, x - 7, top, false, false),
-    }
-    if !stepping { return }
-    match g.facing {
-        .Down | .Up => s.sprite(wander.art.STEP_FRONT, x - 7, top + 13, false, (g.ticks / 16) % 2 == 0),
-        _ => s.sprite(wander.art.STEP_SIDE, x - 7, top + 13, false, g.facing == .Left),
-    }
-}
-
 priv fn Screen.gate(mut s: Screen, g: Game, x: i64, y: i64) {
     // A ring of runes on the camp floor; it lights up a rune for each relic.
     let lit = g.found_count()
@@ -209,7 +181,7 @@ priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
     for ty in (camy / TILE)..(camy / TILE + 13) {
         for tx in (camx / TILE - 1)..(camx / TILE + 17) {
             if !inside(tx, ty) { continue }
-            s.prop(g.world.prop_at(tx, ty), tx * TILE - camx, ty * TILE - camy)
+            s.prop(g, tx, ty, tx * TILE - camx, ty * TILE - camy)
         }
         for i in 0..g.world.relics.len() {
             let r = g.world.relics[i]
@@ -218,19 +190,21 @@ priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
             let lift = if bob == 3 { 1i64 } else { bob }
             let x = r.x * TILE - camx
             let y = r.y * TILE - camy
-            s.fill(x + 4, y + 13, 8, 2, wander.art.SLATE)
-            s.sprite(wander.art.RELIC_SPRITES[i], x + 3, y + 1 - lift, false, false)
+            s.shadow(x + 8, y + 13, 5, 1)
+            s.sprite(wander.art.RELIC_SPRITES[i], x + 3, y - lift, false)
+            s.sparkle(x + 3, y - 1, g.ticks)
         }
         for f in g.foxes {
             if f.y / SUB / TILE != ty { continue }
-            let hop = if f.dx != 0 && (g.ticks / 6) % 2 == 0 { 1i64 } else { 0 }
-            s.sprite(wander.art.FOX, f.x / SUB - camx - 8, f.y / SUB - camy - 7 - hop, false, f.left)
+            s.fox(f, f.x / SUB - camx, f.y / SUB - camy, g.ticks)
         }
         if hero_row == ty { s.hero(g, g.x / SUB - camx, g.y / SUB - camy) }
     }
 }
 
-priv fn map_color(g: Ground) -> u8 {
+priv fn map_color(g: Ground, season: Season) -> u8 {
+    if season == .Autumn && g == .Grass { return wander.art.MEADOW }
+    if season == .Autumn && g == .Forest { return wander.art.LITTER }
     match g {
         .Deep => wander.art.DEEP, .Shallow => wander.art.BLUE, .Sand => wander.art.SAND, .Grass => wander.art.LEAF,
         .Forest => wander.art.GREEN, .Desert => wander.art.CLAY, .Snow => wander.art.WHITE, .Rock => wander.art.GREY,
@@ -245,7 +219,7 @@ priv fn Screen.chart(mut s: Screen, g: Game, x: i64, y: i64, w: i64, h: i64, tx:
             let cx = tx + dx
             let cy = ty + dy
             let shown = inside(cx, cy) && g.seen[at(cx, cy)]
-            s.dot(x + dx, y + dy, if shown { map_color(g.world.ground[at(cx, cy)]) } else { wander.art.NIGHT })
+            s.dot(x + dx, y + dy, if shown { map_color(g.world.ground[at(cx, cy)], g.world.season()) } else { wander.art.NIGHT })
         }
     }
     let here = g.tile()
@@ -273,7 +247,7 @@ priv fn Screen.hud(mut s: Screen, g: Game) {
     for i in 0..g.found.len() {
         let x = 4 + i.to_i64() * 13
         if g.found[i] {
-            s.sprite(wander.art.RELIC_SPRITES[i], x, 4, false, false)
+            s.sprite(wander.art.RELIC_SPRITES[i], x, 3, false)
         } else {
             s.fill(x + 2, 6, 6, 6, wander.art.INK)
             s.fill(x + 3, 7, 4, 4, wander.art.SLATE)
@@ -332,6 +306,7 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         let pct = g.explored()
         let n = g.found_count()
         s.text(146, 18, "THE ISLAND", wander.art.GOLD)
+        s.text(146, 110, if g.world.season() == .Autumn { "AUTUMN" } else { "SUMMER" }, wander.art.SAND)
         s.text(146, 34, "SEEN  $pct%", wander.art.WHITE)
         s.text(146, 46, "RELICS $n/5", wander.art.WHITE)
         s.fill(146, 66, 4, 4, wander.art.RED)
@@ -349,7 +324,9 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
     s.ground(g, camx, camy)
     let home = g.world.spawn
     s.gate(g, home.x * TILE - camx, home.y * TILE - camy)
+    s.shadows(g, camx, camy)
     s.standing(g, camx, camy)
+    if g.world.season() == .Autumn { s.falling_leaves(g, camx, camy) }
     s.fog(g, camx, camy)
     match g.mode {
         .Title => {

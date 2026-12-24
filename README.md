@@ -11,6 +11,8 @@ An 8-bit exploration game in Blood. Every island is generated from a seed.
 Find five relics hidden in ruined shrines, then walk back to camp. Humming stones point to the
 nearest relic you have not found.
 
+Odd seeds are summer islands and even seeds are autumn ones, so each win leads into the other season.
+
 | Key | Does |
 |---|---|
 | Arrows / WASD | walk |
@@ -18,6 +20,6 @@ nearest relic you have not found.
 | Space / Enter | start, next island |
 | Esc | quit |
 
-`world.blood` makes the island, `game.blood` holds the rules, `render.blood` and `art.blood` draw,
-and `main.blood` runs the window. `./wander --shots DIR` saves the main screens as PNGs into an
+`world.blood` makes the island, `game.blood` holds the rules, `render.blood`, `figures.blood`
+and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
 existing folder. Tests: `blood test`.

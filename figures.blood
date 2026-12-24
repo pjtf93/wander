@@ -1,0 +1,166 @@
+/// Everything that stands on the ground: its shadow, plants and stones, the hero and the foxes.
+namespace wander
+
+/// The next darker colour of the same ground, for shadows.
+priv fn shaded(color: u8) -> u8 {
+    match color {
+        wander.art.LEAF => wander.art.GREEN,
+        wander.art.GREEN => wander.art.MOSS,
+        wander.art.MOSS => wander.art.PINE,
+        wander.art.SAND | wander.art.CLAY => wander.art.DUNE,
+        wander.art.WHITE => wander.art.ICE,
+        wander.art.ICE | wander.art.STONE => wander.art.GREY,
+        wander.art.GREY => wander.art.SLATE,
+        wander.art.MEADOW => wander.art.MEADOW_SHADE,
+        wander.art.MEADOW_SHADE => wander.art.LITTER,
+        wander.art.LITTER => wander.art.LITTER_SHADE,
+        wander.art.LITTER_SHADE => wander.art.BARK,
+        _ => if color >= wander.art.AUTUMN_LEAVES { wander.art.LITTER_SHADE } else { color },
+    }
+}
+
+/// Darkens an ellipse of ground centred on (cx, cy).
+pub fn Screen.shadow(mut s: Screen, cx: i64, cy: i64, rx: i64, ry: i64) {
+    for dy in -ry..(ry + 1) {
+        for dx in -rx..(rx + 1) {
+            let x = cx + dx
+            let y = cy + dy
+            if dx * dx * ry * ry + dy * dy * rx * rx > rx * rx * ry * ry { continue }
+            if x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H { continue }
+            let i = (y * VIEW_W + x).to_u64()
+            s.px[i] = shaded(s.px[i])
+        }
+    }
+}
+
+/// Shadows fall to the lower right, before anything standing is drawn over them.
+pub fn Screen.shadows(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    for ty in (camy / TILE)..(camy / TILE + 12) {
+        for tx in (camx / TILE - 1)..(camx / TILE + 17) {
+            let x = tx * TILE - camx
+            let y = ty * TILE - camy
+            match g.world.prop_at(tx, ty) {
+                .Oak => s.shadow(x + 11, y + 14, 10, 4),
+                .Pine | .Cactus | .Boulder => s.shadow(x + 10, y + 13, 7, 3),
+                .Pillar | .Stone => s.shadow(x + 10, y + 13, 8, 3),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Draws what stands on tile (tx, ty), whose top left is at (x, y). Tall things rise over the tile behind.
+pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
+    let h = hash(tx, ty, 61)
+    match g.world.prop_at(tx, ty) {
+        .Nothing => {}
+        .Oak => {
+            let ramp = if g.world.season() == .Autumn { wander.art.AUTUMN_LEAVES + ((h >> 8) % 3).to_u8() * 6 } else { wander.art.LEAVES }
+            s.leafy(wander.art.TREES[h % 3], x - 2, y - 10, false, ramp)
+        }
+        .Pine => s.sprite(wander.art.PINE_TREE, x - 1, y - 12, false),
+        .Cactus => s.sprite(wander.art.CACTUS, x, y - 2, false),
+        .Boulder => s.sprite(wander.art.BOULDER, x, y + 4, false),
+        .Pillar => s.sprite(wander.art.PILLAR, x, y - 5, false),
+        .Stone => s.sprite(wander.art.LORE, x, y - 1, false),
+        .Flower => s.sprite(wander.art.FLOWER, x + 3, y + 4, h % 2 == 0),
+        .Reed => {
+            let wind = (g.ticks / 24 + h) % 4
+            let lean: i64 = if wind == 1 { 1 } else { 0 }
+            s.sprite(wander.art.REED_ROOTS, x + 2, y + 10, false)
+            s.sprite(wander.art.REED_TOPS, x + 2 + lean, y + 5, false)
+        }
+    }
+}
+
+/// A glint that hops around a relic.
+pub fn Screen.sparkle(mut s: Screen, x: i64, y: i64, ticks: u64) {
+    let px: [i64; 4] = [10, 0, 9, 1]
+    let py: [i64; 4] = [1, 3, 9, 10]
+    let i = (ticks / 24) % 4
+    let age = ticks % 24
+    if age > 14 { return }
+    let cx = x + px[i]
+    let cy = y + py[i]
+    s.dot(cx, cy, wander.art.WHITE)
+    if age > 4 && age < 11 {
+        s.dot(cx - 1, cy, wander.art.SPARK)
+        s.dot(cx + 1, cy, wander.art.SPARK)
+        s.dot(cx, cy - 1, wander.art.SPARK)
+        s.dot(cx, cy + 1, wander.art.SPARK)
+    }
+}
+
+/// Leaves blowing over meadow and forest. They wrap around the screen but drift with the world.
+pub fn Screen.falling_leaves(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let t = g.ticks.to_i64()
+    for i in 0i64..26 {
+        let h = hash(i, 5, 500)
+        let sway = (t / 12 + i) % 8
+        let bend = if sway < 4 { sway } else { 8 - sway }
+        let x = ((h % 240).to_i64() + t / 4 + bend + VIEW_W * 10 - camx) % VIEW_W
+        let y = (((h >> 16) % 160).to_i64() + t / (2 + i % 2) + VIEW_H * 14 - camy) % VIEW_H
+        if !(g.world.ground_at((camx + x) / TILE, (camy + y) / TILE) is .Forest | .Grass) { continue }
+        let color = wander.art.AUTUMN_LEAVES + ((h >> 32) % 3).to_u8() * 6
+        s.dot(x, y, color + 1)
+        s.dot(x + 1, if sway % 2 == 0 { y } else { y + 1 }, color + 2)
+    }
+}
+
+/// A fox with its feet at (x, y).
+pub fn Screen.fox(mut s: Screen, f: Fox, x: i64, y: i64, ticks: u64) {
+    s.shadow(x, y + 1, 7, 1)
+    if f.dx != 0 || f.dy != 0 {
+        s.sprite(wander.art.FOX_RUN[(ticks / 6) % 2], x - 9, y - 9, f.left)
+    } else {
+        s.sprite(wander.art.FOX_STAND, x - 9, y - 9, f.left)
+    }
+}
+
+/// One piece of the 16-wide hero, `off` pixels from his left edge; `left` mirrors the whole hero.
+priv fn Screen.part(mut s: Screen, rows: [str], x: i64, y: i64, off: i64, left: bool) {
+    let w = rows[0].len().to_i64()
+    s.sprite(rows, if left { x + 16 - off - w } else { x + off }, y, left)
+}
+
+pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
+    // Four beats: one foot, passing, the other foot, passing. The body rises as the feet pass.
+    let beat = (g.ticks / 7) % 4
+    let passing = g.walking && beat % 2 == 1
+    let bob: i64 = if passing { 1 } else { 0 }
+    let x = px - 8
+    let y = py - 15 - bob
+    s.shadow(px + 1, py + 1, 7, 2)
+    if g.facing is .Left | .Right {
+        let left = g.facing == .Left
+        if g.walking { s.part(wander.art.SCARF[beat % 2], x, y + 7, -1, left) }
+        if passing {
+            s.part(wander.art.SIDE_PASS, x, y + 16, 0, left)
+        } else if g.walking {
+            s.part(wander.art.SIDE_STRIDES[beat / 2], x, y + 16, 0, left)
+        } else {
+            s.part(wander.art.SIDE_STAND, x, y + 16, 0, left)
+        }
+        s.part(wander.art.HERO_SIDE, x, y, 0, left)
+        let swing: i64 = if !g.walking || passing { 6 } else if beat == 0 { 8 } else { 4 }
+        s.part(wander.art.HAND, x, y + 12, swing, left)
+        return
+    }
+    if passing {
+        s.part(wander.art.LEGS_PASS, x, y + 16, 0, false)
+    } else if g.walking {
+        s.part(wander.art.LEGS_STEP, x, y + 16, 0, beat == 2)
+    } else {
+        s.part(wander.art.LEGS_STAND, x, y + 16, 0, false)
+    }
+    if g.facing == .Up {
+        s.part(wander.art.HERO_BACK, x, y, 0, false)
+    } else {
+        s.part(wander.art.HERO_FRONT, x, y, 0, false)
+        if g.ticks % 210 < 9 { s.part(wander.art.EYELIDS, x, y + 6, 5, false) }
+    }
+    // The arm opposite the planted foot swings forward.
+    if g.walking && !passing {
+        if beat == 0 { s.part(wander.art.RAISED_ARMS[1], x, y + 12, 12, false) } else { s.part(wander.art.RAISED_ARMS[0], x, y + 12, 1, false) }
+    }
+}
