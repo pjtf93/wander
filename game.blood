@@ -9,7 +9,7 @@ const SPEED_DIAGONAL: i64 = 16
 const SIGHT: i64 = 5
 
 @derive(Copy, Eq)
-pub enum Mode { Title, Play, Talk, Map, Won }
+pub enum Mode { Title, Play, Talk, Shop, Map, Won, Ending }
 
 @derive(Copy, Eq)
 pub enum Facing { Down, Up, Left, Right }
@@ -36,9 +36,22 @@ pub struct Game {
     pub message_left: u64 = 0
     pub ticks: u64 = 0
     pub play_ticks: u64 = 0
+    /// Time played over every island so far.
+    pub total_ticks: u64 = 0
+    pub ended_at: u64 = 0
     /// Islands already mended; it picks the part of the story.
     pub chapter: u64 = 0
-    pub hearts: u64 = MAX_HEARTS
+    pub hearts: u64 = BASE_HEARTS
+    pub max_hearts: u64 = BASE_HEARTS
+    pub acorns: u64 = 0
+    pub raft: bool = false
+    /// A brighter wick shortens the lantern's rest.
+    pub wick: bool = false
+    /// Acorns already picked up, and chests already opened, on this island.
+    pub taken: Vec<bool>
+    pub opened: Vec<bool>
+    pub cursor: u64 = 0
+    pub shop_note: str = ""
     /// Ticks left in which husks cannot hurt.
     pub safe: u64 = 0
     pub flare_wait: u64 = 0
@@ -55,8 +68,7 @@ pub struct Game {
     pub soothed: Vec<u64>
     /// Stones already listened to.
     pub heard: Vec<bool>
-    pub speaker: Speaker = .Maren
-    pub pages: Vec<str> = []
+    pub pages: Vec<Line> = []
     pub page: u64 = 0
     pub page_age: u64 = 0
     pub after_talk: Mode = .Play
@@ -88,8 +100,10 @@ pub fn Game.new(seed: u64) -> Game {
     }
     let husks = place_husks(world, open)
     let heard = [false for _ in 0..world.stones.len()]
+    let taken = [false for _ in 0..world.acorns.len()]
+    let opened = [false for _ in 0..world.islets.len()]
     let g = Game {
-        world, x, y, foxes, husks, heard
+        world, x, y, foxes, husks, heard, taken, opened
         seen: [false for _ in 0..(SIZE * SIZE).to_u64()]
         found: [false for _ in 0..RELICS]
         calm: [false for _ in 0..RELICS]
@@ -153,8 +167,8 @@ priv fn Game.walk(mut g: Game) {
     if dx > 0 { g.facing = .Right } else if dx < 0 { g.facing = .Left } else if dy < 0 { g.facing = .Up } else { g.facing = .Down }
     let speed = if dx != 0 && dy != 0 { SPEED_DIAGONAL } else { SPEED }
     // Each axis on its own, so walls are slid along rather than stuck to.
-    if fits(g.world, g.x + dx * speed, g.y) { g.x += dx * speed }
-    if fits(g.world, g.x, g.y + dy * speed) { g.y += dy * speed }
+    if g.can_stand(g.x + dx * speed, g.y) { g.x += dx * speed }
+    if g.can_stand(g.x, g.y + dy * speed) { g.y += dy * speed }
     g.reveal()
 }
 
@@ -210,8 +224,14 @@ pub fn Game.heard_count(g: Game) -> u64 {
 }
 
 pub fn Game.open_talk(mut g: Game, who: Speaker, move pages: Vec<str>, after: Mode) {
-    g.speaker = who
-    g.pages = move pages
+    let lines: Vec<Line> = []
+    for p in pages { lines.push(Line { who, text: p.clone() }) }
+    g.open_scene(move lines, after)
+}
+
+/// A conversation in which each line names its speaker.
+pub fn Game.open_scene(mut g: Game, move lines: Vec<Line>, after: Mode) {
+    g.pages = move lines
     g.page = 0
     g.page_age = 0
     g.after_talk = after
@@ -221,6 +241,15 @@ pub fn Game.open_talk(mut g: Game, who: Speaker, move pages: Vec<str>, after: Mo
 
 pub fn Game.keeper_spot(g: Game) -> Spot { Spot { x: g.world.spawn.x + 1, y: g.world.spawn.y - 1 } }
 
+/// Once the last island's relics are found, Oren sits down by the gate.
+pub fn Game.welcome_oren(mut g: Game) {
+    if g.chapter != LAST_CHAPTER || g.found_count() < g.world.relics.len() { return }
+    let home = g.world.spawn
+    g.world.props[at(home.x - 1, home.y - 1)] = .Oren
+}
+
+pub fn Game.ticks_since_end(g: Game) -> u64 { g.ticks - std.num.min(g.ended_at, g.ticks) }
+
 priv fn Game.touch(mut g: Game) {
     let t = g.tile()
     for i in 0..g.world.relics.len() {
@@ -228,6 +257,7 @@ priv fn Game.touch(mut g: Game) {
         g.found[i] = true
         g.news = true
         g.save_due = true
+        g.welcome_oren()
         let name = RELIC_NAMES[i]
         if g.found_count() == g.world.relics.len() {
             g.say("$name! THE CAMP GATE WAKES. GO HOME.")
@@ -256,6 +286,10 @@ priv fn Game.touch(mut g: Game) {
         }
     }
     if g.found_count() == g.world.relics.len() && distance2(g.world.spawn, t) <= 1 {
+        if g.chapter == LAST_CHAPTER {
+            g.open_scene(finale(), .Ending)
+            return
+        }
         let lines = homecoming(g.chapter, g.heard_count(), g.world.season())
         g.open_talk(.Maren, move lines, .Won)
     }
@@ -266,12 +300,14 @@ pub fn Game.step(mut g: Game) {
     if g.mode == .Talk { g.page_age += 1 }
     if g.mode != .Play { return }
     g.play_ticks += 1
+    g.total_ticks += 1
     if g.play_ticks % 600 == 0 { g.save_due = true }
     if g.message_left > 0 { g.message_left -= 1 }
     g.walk()
     g.move_foxes()
     g.step_husks()
     if g.mode == .Play { g.step_guardian() }
+    if g.mode == .Play { g.gather() }
     g.lean()
     if g.mode == .Play { g.touch() }
 }
@@ -296,7 +332,7 @@ priv fn Game.begin(mut g: Game) {
     g.open_talk(.Maren, move lines, .Play)
 }
 
-/// Space or Enter: starts, turns a page, talks to Maren, or raises the lantern.
+/// Space or Enter: starts, turns a page, talks, buys, or raises the lantern.
 pub fn Game.confirm(mut g: Game) {
     match g.mode {
         .Title => {
@@ -304,29 +340,43 @@ pub fn Game.confirm(mut g: Game) {
         }
         .Talk => {
             // The first press finishes the line being written, the next one turns the page.
-            if g.page_age < g.pages[g.page].len() {
-                g.page_age = g.pages[g.page].len()
+            if g.page_age < g.pages[g.page].text.len() {
+                g.page_age = g.pages[g.page].text.len()
             } else if g.page + 1 < g.pages.len() {
                 g.page += 1
                 g.page_age = 0
             } else {
                 g.mode = g.after_talk
+                g.ended_at = g.ticks
             }
         }
+        .Shop => g.buy(),
         .Map => { g.mode = .Play }
-        .Won => {
-            let chapter = g.chapter + 1
-            g = Game.new(g.world.seed + 1)
-            g.chapter = chapter
+        .Won | .Ending => {
+            // What was bought or saved up comes along; the island is new.
+            let next = Game.new(g.world.seed + 1)
+            next.chapter = g.chapter + 1
+            next.acorns = g.acorns
+            next.total_ticks = g.total_ticks
+            next.raft = g.raft
+            next.wick = g.wick
+            next.max_hearts = g.max_hearts
+            next.hearts = g.max_hearts
+            g = move next
             g.begin()
         }
         .Play => {
             if distance2(g.tile(), g.keeper_spot()) <= 2 {
                 g.news = false
                 g.save_due = true
-                g.hearts = MAX_HEARTS
+                g.hearts = g.max_hearts
                 let lines = keeper_lines(g.found_count())
                 g.open_talk(.Maren, move lines, .Play)
+            } else if distance2(g.tile(), g.world.trader) <= 2 {
+                g.cursor = 0
+                g.shop_note = ""
+                let lines = trader_lines(g.chapter, g.raft)
+                g.open_talk(.Oto, move lines, .Shop)
             } else {
                 g.flare()
             }
@@ -338,5 +388,5 @@ pub fn Game.confirm(mut g: Game) {
 pub fn Game.skip_talk(mut g: Game) { while g.mode == .Talk { g.confirm() } }
 
 pub fn Game.toggle_map(mut g: Game) {
-    if g.mode == .Play { g.mode = .Map } else if g.mode == .Map { g.mode = .Play }
+    if g.mode == .Play { g.mode = .Map } else if g.mode is .Map | .Shop { g.mode = .Play }
 }

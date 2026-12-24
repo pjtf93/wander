@@ -9,10 +9,10 @@ pub const STONES: u64 = 8
 pub enum Ground { Deep, Shallow, Sand, Grass, Forest, Desert, Snow, Rock, Ruin }
 
 @derive(Copy, Eq)
-pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed, Keeper }
+pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed, Keeper, Trader, Chest, Oren }
 
 @derive(Copy, Eq)
-pub enum Season { Summer, Autumn }
+pub enum Season { Summer, Autumn, Winter, Spring }
 
 @derive(Copy, Eq)
 pub struct Spot { pub x: i64, pub y: i64 }
@@ -24,6 +24,10 @@ pub struct World {
     pub spawn: Spot
     pub relics: Vec<Spot>
     pub stones: Vec<Spot>
+    pub trader: Spot
+    /// Chests, one in the middle of each islet.
+    pub islets: Vec<Spot>
+    pub acorns: Vec<Spot>
 }
 
 /// A well-mixed 64-bit hash of a cell; `salt` separates independent uses.
@@ -64,8 +68,8 @@ pub fn inside(x: i64, y: i64) -> bool { x >= 0 && y >= 0 && x < SIZE && y < SIZE
 
 pub fn at(x: i64, y: i64) -> u64 { (y * SIZE + x).to_u64() }
 
-/// Seasons alternate from one seed to the next, so each win leads into the other one.
-pub fn World.season(w: World) -> Season { if w.seed % 2 == 0 { .Autumn } else { .Summer } }
+/// Seasons follow one another from seed to seed, so each win leads into the next one.
+pub fn World.season(w: World) -> Season { match w.seed % 4 { 3 => .Summer, 0 => .Autumn, 1 => .Winter, _ => .Spring } }
 
 pub fn World.ground_at(w: World, x: i64, y: i64) -> Ground {
     if inside(x, y) { w.ground[at(x, y)] } else { .Deep }
@@ -186,7 +190,7 @@ priv fn far_spot(w: World, open: Vec<bool>, avoid: Vec<Spot>, salt: u64, tries: 
         let h = hash(t, 7, salt)
         let c = Spot { x: 4 + (h % 120).to_i64(), y: 4 + ((h >> 20) % 120).to_i64() }
         if !open[at(c.x, c.y)] { continue }
-        if clear && !all_clear(w, c) { continue }
+        if clear && !w.all_clear(c) { continue }
         let near: i64 = SIZE * SIZE * 4
         for a in avoid { near = std.num.min(near, distance2(a, c)) }
         if near > best_d { best = .Some(c); best_d = near }
@@ -195,7 +199,7 @@ priv fn far_spot(w: World, open: Vec<bool>, avoid: Vec<Spot>, salt: u64, tries: 
 }
 
 /// True when a blocking stone on `c` leaves an open ring to walk around it.
-priv fn all_clear(w: World, c: Spot) -> bool {
+pub fn World.all_clear(w: World, c: Spot) -> bool {
     for dy in -1i64..2 {
         for dx in -1i64..2 { if !w.walkable(c.x + dx, c.y + dy) { return false } }
     }
@@ -212,7 +216,7 @@ pub fn World.generate(seed: u64) -> World {
             props.push(prop_for(g, x, y, seed))
         }
     }
-    let w = World { seed, ground, props, spawn: Spot { x: 64, y: 64 }, relics: [], stones: [] }
+    let w = World { seed, ground, props, spawn: Spot { x: 64, y: 64 }, relics: [], stones: [], trader: Spot { x: 0, y: 0 }, islets: [], acorns: [] }
     w.spawn = choose_spawn(w)
     let home = w.spawn
     stamp_floor(mut w, home, false)
@@ -240,5 +244,6 @@ pub fn World.generate(seed: u64) -> World {
             w.props[at(c.x, c.y)] = .Stone
         }
     }
+    w.furnish(open)
     w
 }

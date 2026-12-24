@@ -1,0 +1,199 @@
+/// Acorns, Oto's shop, the raft and the islets it reaches.
+namespace wander
+
+pub const ACORNS: u64 = 40
+pub const ISLETS: u64 = 3
+pub const WARES: u64 = 4
+pub const BASE_HEARTS: u64 = 3
+pub const MOST_HEARTS: u64 = 5
+const CHEST_ACORNS: u64 = 8
+
+pub const WARE_NAMES: [str; 4] = ["RAFT", "HEART CHARM", "BRIGHT WICK", "RELIC RUMOUR"]
+pub const WARE_NOTES: [str; 4] = ["SAIL ANY WATER", "ONE MORE HEART", "LANTERN RESTS LESS", "MARKS ONE ON YOUR MAP"]
+const WARE_PRICES: [u64; 4] = [12, 10, 8, 5]
+
+pub fn price(ware: u64) -> u64 { WARE_PRICES[ware] }
+
+/// Adds Oto, the islets with their chests, and the acorns to a finished island.
+pub fn World.furnish(mut w: World, open: Vec<bool>) {
+    w.place_trader(open)
+    w.place_islets()
+    w.place_acorns(open)
+}
+
+priv fn World.far_from_places(w: World, c: Spot, tiles: i64) -> bool {
+    let gap = tiles * tiles
+    for r in w.relics { if distance2(r, c) < gap { return false } }
+    for s in w.stones { if distance2(s, c) < gap { return false } }
+    true
+}
+
+priv fn World.place_trader(mut w: World, open: Vec<bool>) {
+    // A walk from camp, but not a journey; further only if nothing nearer is clear.
+    for reach in [24i64, 40, 120] {
+        for t in 0i64..500 {
+            let h = hash(t, 13, w.seed + 700)
+            let c = Spot { x: 4 + (h % 120).to_i64(), y: 4 + ((h >> 20) % 120).to_i64() }
+            let d = distance2(c, w.spawn)
+            if !open[at(c.x, c.y)] || d < 100 || d > reach * reach { continue }
+            if !w.far_from_places(c, 6) || !w.all_clear(c) { continue }
+            w.trader = c
+            w.props[at(c.x, c.y)] = .Trader
+            return
+        }
+    }
+}
+
+priv fn World.all_sea(w: World, c: Spot, r: i64) -> bool {
+    for dy in -r..(r + 1) {
+        for dx in -r..(r + 1) {
+            if !(w.ground_at(c.x + dx, c.y + dy) is .Deep | .Shallow) { return false }
+        }
+    }
+    true
+}
+
+/// Raises small sandy islets out of open water, each with a chest in the middle.
+priv fn World.place_islets(mut w: World) {
+    for t in 0i64..4000 {
+        if w.islets.len() >= ISLETS { return }
+        let h = hash(t, 17, w.seed + 800)
+        let c = Spot { x: 6 + (h % 116).to_i64(), y: 6 + ((h >> 20) % 116).to_i64() }
+        let apart = true
+        for o in w.islets { if distance2(o, c) < 900 { apart = false } }
+        if !apart || !w.all_sea(c, 4) { continue }
+        for dy in -3i64..4 {
+            for dx in -3i64..4 {
+                let i = at(c.x + dx, c.y + dy)
+                let d = dx * dx + dy * dy
+                if d <= 5 {
+                    w.ground[i] = .Sand
+                    w.props[i] = if d == 5 && hash(c.x + dx, c.y + dy, 3) % 3 == 0 { .Reed } else { .Nothing }
+                } else if d <= 10 { w.ground[i] = .Shallow }
+            }
+        }
+        w.props[at(c.x, c.y)] = .Chest
+        w.islets.push(c)
+    }
+}
+
+priv fn World.near_oak(w: World, c: Spot) -> bool {
+    for dy in -1i64..2 {
+        for dx in -1i64..2 { if w.prop_at(c.x + dx, c.y + dy) == .Oak { return true } }
+    }
+    false
+}
+
+/// Acorns lie by oaks; if there are too few oaks, anywhere will do.
+priv fn World.place_acorns(mut w: World, open: Vec<bool>) {
+    for t in 0i64..9000 {
+        if w.acorns.len() >= ACORNS { return }
+        let h = hash(t, 19, w.seed + 900)
+        let c = Spot { x: (h % 128).to_i64(), y: ((h >> 24) % 128).to_i64() }
+        if !open[at(c.x, c.y)] || !w.walkable(c.x, c.y) || w.ground_at(c.x, c.y) == .Ruin { continue }
+        if t < 6000 && !w.near_oak(c) { continue }
+        let apart = true
+        for o in w.acorns { if distance2(o, c) < 16 { apart = false } }
+        if apart { w.acorns.push(c) }
+    }
+}
+
+pub fn World.is_water(w: World, x: i64, y: i64) -> bool { inside(x, y) && w.ground[at(x, y)] is .Deep | .Shallow }
+
+/// Whether the hero's feet fit at (x, y): on land, on ice, or on water with a raft.
+pub fn Game.can_stand(g: Game, x: i64, y: i64) -> bool {
+    let left = (x - 4 * SUB) / (TILE * SUB)
+    let right = (x + 4 * SUB - 1) / (TILE * SUB)
+    let top = (y - 4 * SUB) / (TILE * SUB)
+    let low = (y + 1 * SUB) / (TILE * SUB)
+    g.may_enter(left, top) && g.may_enter(right, top) && g.may_enter(left, low) && g.may_enter(right, low)
+}
+
+priv fn Game.may_enter(g: Game, x: i64, y: i64) -> bool { g.world.walkable(x, y) || g.world.frozen(x, y) || (g.raft && g.world.is_water(x, y)) }
+
+pub fn Game.afloat(g: Game) -> bool {
+    let t = g.tile()
+    g.world.is_water(t.x, t.y) && !g.world.frozen(t.x, t.y)
+}
+
+/// How long the lantern rests between flashes.
+pub fn Game.lantern_rest(g: Game) -> u64 { if g.wick { 60 } else { FLARE_REST } }
+
+/// Picks up acorns underfoot and opens chests within reach.
+pub fn Game.gather(mut g: Game) {
+    let t = g.tile()
+    for i in 0..g.world.acorns.len() {
+        if g.taken[i] || g.world.acorns[i] != t { continue }
+        g.taken[i] = true
+        if g.acorns == 0 && !g.raft { g.say("AN ACORN! OTO THE TRADER LIKES THESE.") }
+        g.acorns += 1
+    }
+    for i in 0..g.world.islets.len() {
+        if g.opened[i] || distance2(g.world.islets[i], t) > 2 { continue }
+        let part = diary(g.chapter, g.opened_count())
+        g.opened[i] = true
+        g.acorns += CHEST_ACORNS
+        g.save_due = true
+        g.say("EIGHT ACORNS UNDER THE PAPER, TOO.")
+        g.open_talk(.Diary, [part.clone()], .Play)
+        return
+    }
+}
+
+pub fn Game.opened_count(g: Game) -> u64 {
+    let n: u64 = 0
+    for o in g.opened { if o { n += 1 } }
+    n
+}
+
+/// Why a ware cannot be bought right now, or `.None` when it can.
+pub fn Game.refusal(g: Game, ware: u64) -> Option<str> {
+    match ware {
+        0 => if g.raft { return .Some("YOU HAVE ONE") },
+        1 => if g.max_hearts >= MOST_HEARTS { return .Some("NO MORE FIT") },
+        2 => if g.wick { return .Some("YOU HAVE ONE") },
+        _ => if g.next_rumour() is .None { return .Some("NONE LEFT") },
+    }
+    if g.acorns < price(ware) { .Some("TOO FEW ACORNS") } else { .None }
+}
+
+/// The nearest relic that is neither found nor on the map yet.
+priv fn Game.next_rumour(g: Game) -> Option<Spot> {
+    let best: Option<Spot> = .None
+    let best_d: i64 = 0
+    for i in 0..g.world.relics.len() {
+        let r = g.world.relics[i]
+        if g.found[i] || g.seen[at(r.x, r.y)] { continue }
+        let d = distance2(g.tile(), r)
+        if best is .None || d < best_d { best = .Some(r); best_d = d }
+    }
+    best
+}
+
+/// Moves the shop cursor; the entry after the last ware leaves.
+pub fn Game.choose(mut g: Game, down: bool) {
+    let n = WARES + 1
+    g.cursor = if down { (g.cursor + 1) % n } else { (g.cursor + n - 1) % n }
+    g.shop_note = ""
+}
+
+pub fn Game.buy(mut g: Game) {
+    let ware = g.cursor
+    if ware >= WARES { g.mode = .Play; return }
+    if g.refusal(ware) is .Some(why) { g.shop_note = why.clone(); return }
+    match ware {
+        0 => { g.raft = true; g.shop_note = "SHE FLOATS. MOSTLY." }
+        1 => { g.max_hearts += 1; g.hearts = g.max_hearts; g.shop_note = "WEAR IT CLOSE." }
+        2 => { g.wick = true; g.shop_note = "MIND YOUR EYES." }
+        _ => {
+            if g.next_rumour() is .Some(r) {
+                for dy in -2i64..3 {
+                    for dx in -2i64..3 { if inside(r.x + dx, r.y + dy) { g.seen[at(r.x + dx, r.y + dy)] = true } }
+                }
+            }
+            g.shop_note = "CHECK YOUR MAP."
+        }
+    }
+    g.acorns -= price(ware)
+    g.save_due = true
+}

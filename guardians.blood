@@ -175,7 +175,7 @@ pub fn Game.step_guardian(mut g: Game) {
                 b.calmed += 1
                 g.soothed[b.which] = b.calmed
                 // Its thanks: a heart.
-                g.hearts = std.num.min(g.hearts + 1, MAX_HEARTS)
+                g.hearts = std.num.min(g.hearts + 1, g.max_hearts)
                 b.age = 0
                 b.mood = .Reeling
                 if b.calmed >= CALMING {

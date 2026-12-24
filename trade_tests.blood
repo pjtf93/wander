@@ -1,0 +1,124 @@
+namespace wander.trade_tests
+
+priv fn started(seed: u64) -> wander.Game {
+    let g = wander.Game.new(seed)
+    g.confirm()
+    g.skip_talk()
+    g.husks = []
+    g
+}
+
+priv fn put(mut g: wander.Game, s: wander.Spot) {
+    let (x, y) = wander.center(s)
+    g.x = x
+    g.y = y
+}
+
+test "every island has a trader within reach, islets and plenty of acorns" {
+    for seed in 1u64..40 {
+        let w = wander.World.generate(seed)
+        let open = w.reachable(w.spawn)
+        assert w.prop_at(w.trader.x, w.trader.y) == .Trader
+        assert open[wander.at(w.trader.x, w.trader.y + 1)]
+        assert w.acorns.len() >= 30
+        for a in w.acorns { assert open[wander.at(a.x, a.y)] }
+        assert w.islets.len() >= 1
+        for c in w.islets {
+            assert w.prop_at(c.x, c.y) == .Chest
+            // Only a raft gets there.
+            assert !open[wander.at(c.x, c.y + 1)]
+            assert w.is_water(c.x, c.y + 3)
+        }
+        for r in w.relics { assert open[wander.at(r.x, r.y)] }
+    }
+}
+
+test "acorns are picked up once" {
+    let g = started(7)
+    put(mut g, g.world.acorns[0])
+    g.step()
+    assert g.acorns == 1
+    g.step()
+    assert g.acorns == 1
+}
+
+test "Oto sells for acorns, and only once where once is enough" {
+    let g = started(7)
+    put(mut g, wander.Spot { x: g.world.trader.x, y: g.world.trader.y + 1 })
+    g.confirm()
+    assert g.mode == .Talk
+    g.skip_talk()
+    assert g.mode == .Shop
+    g.confirm()
+    assert !g.raft
+    g.acorns = 60
+    g.confirm()
+    assert g.raft && g.acorns == 48
+    g.confirm()
+    assert g.acorns == 48
+    g.choose(true)
+    g.confirm()
+    g.confirm()
+    g.confirm()
+    assert g.max_hearts == 5 && g.hearts == 5 && g.acorns == 28
+    g.choose(true)
+    g.confirm()
+    assert g.wick && g.lantern_rest() < wander.FLARE_REST && g.acorns == 20
+    g.choose(true)
+    let before = g.explored()
+    g.confirm()
+    assert g.acorns == 15 && g.explored() >= before
+    g.choose(true)
+    g.confirm()
+    assert g.mode == .Play
+}
+
+test "the sea needs a raft" {
+    let g = started(7)
+    let c = g.world.islets[0]
+    put(mut g, wander.Spot { x: c.x, y: c.y + 2 })
+    g.held = wander.Held { down: true }
+    for _ in 0..60 { g.step() }
+    assert !g.afloat()
+    g.raft = true
+    for _ in 0..30 { g.step() }
+    assert g.afloat()
+}
+
+test "a chest gives a page and acorns, once" {
+    let g = started(7)
+    let c = g.world.islets[0]
+    put(mut g, wander.Spot { x: c.x, y: c.y + 1 })
+    g.step()
+    assert g.mode == .Talk && g.pages[0].who == .Diary
+    g.skip_talk()
+    assert g.acorns == 8
+    g.step()
+    assert g.mode == .Play && g.acorns == 8
+}
+
+test "purchases travel to the next island and through a save" {
+    let g = started(7)
+    g.raft = true
+    g.wick = true
+    g.max_hearts = 4
+    g.acorns = 21
+    g.soothed[1] = 2
+    g.taken[3] = true
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert b.raft && b.wick && b.max_hearts == 4 && b.acorns == 21
+    assert b.soothed[1] == 2 && b.taken[3]
+    g.mode = .Won
+    g.confirm()
+    assert g.world.seed == 8 && g.chapter == 1
+    assert g.raft && g.wick && g.max_hearts == 4 && g.hearts == 4 && g.acorns == 21
+}
+
+test "saves from before the shop still load" {
+    let text = started(7).to_save()
+    let at = text.find(",\"soothed\"") ?? 0
+    assert at > 0
+    let old = "${text[0..at]}}".replace("\"version\":2", "\"version\":1")
+    let .Some(b) = wander.Game.from_save(old) else { assert false; return }
+    assert b.world.seed == 7 && b.acorns == 0 && b.max_hearts == 3 && !b.raft
+}

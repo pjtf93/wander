@@ -1,7 +1,6 @@
 /// Husks, hearts and the lantern. Falling is gentle: camp, full hearts, nothing lost.
 namespace wander
 
-pub const MAX_HEARTS: u64 = 3
 const HUSKS: u64 = 14
 /// Husks keep this many tiles away from camp.
 const CAMP_PEACE: i64 = 8
@@ -84,7 +83,7 @@ pub fn Game.step_husks(mut g: Game) {
         if g.mode != .Play { return }
     }
     // The camp mends a heart each second.
-    if g.hearts < MAX_HEARTS && g.ticks % 60 == 0 && distance2(g.tile(), g.world.spawn) <= 8 { g.hearts += 1 }
+    if g.hearts < g.max_hearts && g.ticks % 60 == 0 && distance2(g.tile(), g.world.spawn) <= 8 { g.hearts += 1 }
 }
 
 /// Takes a heart and shoves the hero along (ax, ay), away from the husk.
@@ -95,8 +94,8 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
         for _ in 0..10 {
             let px = g.x + sign(ax) * 20
             let py = g.y + sign(ay) * 20
-            if fits(g.world, px, g.y) { g.x = px }
-            if fits(g.world, g.x, py) { g.y = py }
+            if g.can_stand(px, g.y) { g.x = px }
+            if g.can_stand(g.x, py) { g.y = py }
         }
         g.reveal()
         return
@@ -105,7 +104,7 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
     g.x = x
     g.y = y
     g.facing = .Down
-    g.hearts = MAX_HEARTS
+    g.hearts = g.max_hearts
     g.guardian = .None
     g.motes = []
     g.lean_x = 0
@@ -115,6 +114,6 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
 }
 
 /// Raises the lantern, unless it is still resting from the last time.
-pub fn Game.flare(mut g: Game) { if g.flare_wait == 0 { g.flare_wait = FLARE_REST } }
+pub fn Game.flare(mut g: Game) { if g.flare_wait == 0 { g.flare_wait = g.lantern_rest() } }
 
-pub fn Game.flaring(g: Game) -> bool { g.flare_wait > FLARE_REST - FLARE_TICKS }
+pub fn Game.flaring(g: Game) -> bool { g.flare_wait > g.lantern_rest() - FLARE_TICKS }

@@ -1,7 +1,7 @@
 /// The save file: one JSON object. The island itself is rebuilt from its seed.
 namespace wander
 
-const VERSION: u64 = 1
+const VERSION: u64 = 2
 
 @derive(std.Json)
 pub struct Save {
@@ -17,6 +17,15 @@ pub struct Save {
     pub heard: Vec<bool>
     /// Seen tiles, four to a letter from `a` to `p`.
     pub seen: str
+    // Since version 2. Older saves lack these and get the defaults.
+    pub soothed: Vec<u64> = []
+    pub taken: Vec<bool> = []
+    pub opened: Vec<bool> = []
+    pub acorns: u64 = 0
+    pub max_hearts: u64 = 3
+    pub raft: bool = false
+    pub wick: bool = false
+    pub total_ticks: u64 = 0
 }
 
 pub fn Game.to_save(g: Game) -> str {
@@ -38,6 +47,14 @@ pub fn Game.to_save(g: Game) -> str {
         found: g.found.clone()
         heard: g.heard.clone()
         seen: seen.to_str() ?? ""
+        soothed: g.soothed.clone()
+        taken: g.taken.clone()
+        opened: g.opened.clone()
+        acorns: g.acorns
+        max_hearts: g.max_hearts
+        raft: g.raft
+        wick: g.wick
+        total_ticks: g.total_ticks
     })
 }
 
@@ -45,7 +62,7 @@ pub fn Game.to_save(g: Game) -> str {
 pub fn Game.from_save(text: str) -> Option<Game> {
     let read: Option<Save> = try { .Some(std.json.decode<Save>(text)?) } catch { std.json.Bad { .. } => .None }
     let .Some(s) = read else { return .None }
-    if s.version != VERSION || s.seed > 1_000_000_000 { return .None }
+    if s.version == 0 || s.version > VERSION || s.seed > 1_000_000_000 { return .None }
     let g = Game.new(s.seed)
     if s.found.len() != g.found.len() || s.heard.len() != g.heard.len() || s.seen.len() * 4 != g.seen.len() { return .None }
     for i in 0..s.seen.len() {
@@ -54,8 +71,16 @@ pub fn Game.from_save(text: str) -> Option<Game> {
         let n = (c - 'a').to_u64()
         for b in 0..4 { g.seen[i * 4 + b] = (n >> (3 - b)) & 1 == 1 }
     }
+    if s.soothed.len() == g.soothed.len() { g.soothed = s.soothed.clone() }
+    if s.taken.len() == g.taken.len() { g.taken = s.taken.clone() }
+    if s.opened.len() == g.opened.len() { g.opened = s.opened.clone() }
+    for i in 0..g.soothed.len() { if g.soothed[i] >= CALMING { g.calm[i] = true } }
+    g.acorns = std.num.min(s.acorns, 9999)
+    g.raft = s.raft
+    g.wick = s.wick
+    g.max_hearts = std.num.clamp(s.max_hearts, BASE_HEARTS, MOST_HEARTS)
     let limit = SIZE * TILE * SUB
-    if s.x > 0 && s.y > 0 && s.x < limit && s.y < limit && fits(g.world, s.x, s.y) {
+    if s.x > 0 && s.y > 0 && s.x < limit && s.y < limit && g.can_stand(s.x, s.y) {
         g.x = s.x
         g.y = s.y
     }
@@ -64,7 +89,9 @@ pub fn Game.from_save(text: str) -> Option<Game> {
     g.chapter = s.chapter
     g.met = s.met
     g.play_ticks = s.play_ticks
-    g.hearts = std.num.clamp(s.hearts, 1, MAX_HEARTS)
+    g.hearts = std.num.clamp(s.hearts, 1, g.max_hearts)
+    g.total_ticks = std.num.max(s.total_ticks, s.play_ticks)
+    g.welcome_oren()
     g.returning = true
     g.reveal()
     .Some(move g)

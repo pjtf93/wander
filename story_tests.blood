@@ -17,7 +17,7 @@ priv fn fits_box(pages: Vec<str>) {
 }
 
 test "every line of the story fits its box and the font" {
-    for chapter in 0u64..4 {
+    for chapter in 0u64..5 {
         fits_box(wander.intro(chapter, .Summer))
         fits_box(wander.intro(chapter, .Autumn))
         fits_box(wander.homecoming(chapter, 6, .Autumn))
@@ -26,6 +26,12 @@ test "every line of the story fits its box and the font" {
     }
     for n in 0u64..6 { fits_box(wander.keeper_lines(n)) }
     fits_box(wander.fallen())
+    for l in wander.finale() { fits_box([l.text.clone()]) }
+    for chapter in 0u64..5 {
+        fits_box(wander.trader_lines(chapter, false))
+        fits_box(wander.trader_lines(chapter, true))
+        for n in 0u64..4 { fits_box([wander.diary(chapter, n)]) }
+    }
 }
 
 test "islands have enough stones to tell the whole story" {
@@ -106,7 +112,7 @@ test "a damaged save is ignored" {
     assert wander.Game.from_save("{}") is .None
     let text = started(7).to_save()
     assert wander.Game.from_save(text[0..text.len() - 40]) is .None
-    assert wander.Game.from_save(text.replace("\"version\":1", "\"version\":9")) is .None
+    assert wander.Game.from_save(text.replace("\"version\":2", "\"version\":9")) is .None
 }
 
 test "saves go through the file system" {
@@ -135,4 +141,49 @@ test "saves reach the real disk and replace the old one" {
         } catch { std.sys.IoError { .. } => false }
         assert ok
     }
+}
+
+test "the fourth island ends the story, and wandering goes on" {
+    let g = started(10)
+    g.chapter = wander.LAST_CHAPTER
+    for i in 0u64..4 { g.found[i] = true }
+    g.calm[4] = true
+    let (x, y) = wander.center(g.world.relics[4])
+    g.x = x
+    g.y = y
+    g.step()
+    assert g.found_count() == 5
+    let home = g.world.spawn
+    assert g.world.prop_at(home.x - 1, home.y - 1) == .Oren
+    // He is still there after a break.
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert b.world.prop_at(home.x - 1, home.y - 1) == .Oren
+    let (hx, hy) = wander.center(home)
+    g.x = hx
+    g.y = hy
+    g.step()
+    assert g.mode == .Talk
+    g.skip_talk()
+    assert g.mode == .Ending
+    g.confirm()
+    assert g.chapter == 4 && g.mode == .Talk && g.world.season() == .Summer
+}
+
+test "winter shallows hold the hero but not a husk" {
+    let w = wander.World.generate(9)
+    let found = false
+    for y in 1i64..127 {
+        for x in 1i64..127 {
+            if found || !w.frozen(x, y) || !w.frozen(x + 1, y) || !w.frozen(x, y + 1) || !w.frozen(x, y - 1) { continue }
+            found = true
+            let g = started(9)
+            let (cx, cy) = wander.center(wander.Spot { x, y })
+            assert g.can_stand(cx, cy)
+            assert !wander.fits(g.world, cx, cy)
+            g.x = cx
+            g.y = cy
+            assert !g.afloat()
+        }
+    }
+    assert found
 }

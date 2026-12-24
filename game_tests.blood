@@ -22,7 +22,7 @@ priv fn walk_to(mut g: wander.Game, goal: wander.Spot) -> bool {
         }
     }
     let budget: u64 = 60_000
-    while g.tile() != goal && g.mode != .Won && budget > 0 {
+    while g.tile() != goal && !(g.mode is .Won | .Ending) && budget > 0 {
         g.skip_talk()
         let t = g.tile()
         let next = t
@@ -118,9 +118,8 @@ test "headings" {
     assert wander.heading(o, wander.Spot { x: 10, y: 52 }) == "WEST"
 }
 
-test "every screen draws in both seasons" {
-    draw_all(5)
-    draw_all(6)
+test "every screen draws in every season" {
+    for seed in 7u64..11 { draw_all(seed) }
 }
 
 priv fn draw_all(seed: u64) {
@@ -136,5 +135,24 @@ priv fn draw_all(seed: u64) {
     s.draw(g)
     g.mode = .Won
     s.draw(g)
+    g.mode = .Ending
+    s.draw(g)
     for p in s.px { assert p.to_u64() < wander.art.PALETTE.len() }
+}
+
+test "the whole story can be played from summer to its ending" {
+    let g = wander.Game.new(7)
+    g.confirm()
+    for chapter in 0u64..4 {
+        g.skip_talk()
+        assert g.chapter == chapter
+        for i in 0..g.world.relics.len() { assert win_relic(mut g, i) }
+        let home = g.world.spawn
+        let _ = walk_to(mut g, home)
+        g.step()
+        g.skip_talk()
+        assert g.mode == (if chapter == wander.LAST_CHAPTER { wander.Mode.Ending } else { wander.Mode.Won })
+        g.confirm()
+    }
+    assert g.chapter == 4
 }

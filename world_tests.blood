@@ -36,11 +36,12 @@ test "relics are spread out" {
     }
 }
 
-test "the next island is in the other season" {
-    let a = wander.World.generate(7)
-    let b = wander.World.generate(8)
-    assert a.season() == .Summer
-    assert b.season() == .Autumn
+test "each island is in the season after the last" {
+    assert wander.World.generate(7).season() == .Summer
+    assert wander.World.generate(8).season() == .Autumn
+    assert wander.World.generate(9).season() == .Winter
+    assert wander.World.generate(10).season() == .Spring
+    assert wander.World.generate(11).season() == .Summer
 }
 
 test "every sprite is a clean rectangle of known colours" {
@@ -53,6 +54,9 @@ test "every sprite is a clean rectangle of known colours" {
     check_rows(wander.art.PILLAR)
     check_rows(wander.art.LORE)
     check_rows(wander.art.HERO_FRONT)
+    check_rows(wander.art.OREN)
+    check_rows(wander.art.OTO)
+    check_rows(wander.art.MAREN)
     check_rows(wander.art.HERO_BACK)
     check_rows(wander.art.HERO_SIDE)
 }

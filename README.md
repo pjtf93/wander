@@ -2,7 +2,7 @@
 
 An 8-bit exploration game in Blood. Every island is generated from a seed.
 
-![Walking from camp through forest and snow to a shrine, finding a relic, then opening the map](demo.gif)
+![Maren at camp, walks through summer, autumn, winter and spring, a guardian fight, and sailing to an islet](demo.gif)
 
     blood build wander.main -o ./wander
     ./wander          # play; your progress is saved in ~/.wander
@@ -11,20 +11,24 @@ An 8-bit exploration game in Blood. Every island is generated from a seed.
 The year has stopped. Find five relics hidden in ruined shrines and bring them home to start it again.
 Humming stones point to the nearest relic, and somebody left a voice in them. Husks roam the island:
 raise your lantern to put them to sleep, or run. Each shrine has a guardian with its own attack:
-dodge until it tires, then calm it with your light. If you fall, Maren carries you back to camp with your
+dodge until it tires, then calm it with your light.
+
+Acorns lie under the oaks. Oto the trader takes them for a raft, an extra heart, a brighter lantern or
+a rumour about a relic. With the raft you can sail to the islets, where someone hid pages of a diary. If you fall, Maren carries you back to camp with your
 relics safe.
 
-Odd seeds are summer islands and even seeds are autumn ones, so each win leads into the other season.
+Each island is stuck in one season, and mending it leads to the next. The story starts in summer and ends
+in spring, four islands later; after that you can keep wandering. In winter you can walk on frozen shallows.
 
 | Key | Does |
 |---|---|
 | Arrows / WASD | walk |
-| M | island map (pauses) |
-| Space / Enter | talk, raise the lantern, start |
+| M | island map (pauses), or leave the shop |
+| Space / Enter | talk, buy, raise the lantern, start |
 | N | new game, on the title screen |
 | Esc | quit |
 
-`world.blood` makes the island, `game.blood`, `husks.blood` and `guardians.blood` hold the rules, `story.blood`
-has every line of dialogue, `save.blood` reads and writes the save file, `render.blood`, `figures.blood`
-and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
+`world.blood` makes the island, `game.blood`, `husks.blood`, `guardians.blood` and `trade.blood` hold the rules, `story.blood`
+has every line of dialogue, `save.blood` reads and writes the save file, `render.blood`, `figures.blood`,
+`seasons.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
 existing folder. Tests: `blood test`.

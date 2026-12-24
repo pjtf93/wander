@@ -2,9 +2,15 @@
 namespace wander
 
 @derive(Copy, Eq)
-pub enum Speaker { Maren, Stone }
+pub enum Speaker { Maren, Stone, Oto, Diary, Oren }
 
-pub fn season_name(s: Season) -> str { if s == .Autumn { "AUTUMN" } else { "SUMMER" } }
+/// One page of a conversation.
+pub struct Line { pub who: Speaker, pub text: str }
+
+/// The island on which the story ends: summer, autumn, winter, spring.
+pub const LAST_CHAPTER: u64 = 3
+
+pub fn season_name(s: Season) -> str { match s { .Summer => "SUMMER", .Autumn => "AUTUMN", .Winter => "WINTER", .Spring => "SPRING" } }
 
 /// Maren's welcome. `chapter` counts the islands already mended.
 pub fn intro(chapter: u64, season: Season) -> Vec<str> {
@@ -27,16 +33,30 @@ pub fn intro(chapter: u64, season: Season) -> Vec<str> {
             "THE STONES SOUND CLOSER TODAY. DO THEY EVER SAY A NAME?",
         ]
     }
+    if chapter == 2 {
+        return [
+            "$name. MY KNEES KNEW BEFORE I DID. HOLD STILL, THERE IS SNOW ON YOUR HOOD.",
+            "THE SHALLOWS CAN FREEZE THIS TIME OF YEAR. ICE HOLDS YOU, BUT NOT A HUSK.",
+            "I KEEP THINKING I HEAR MY BROTHER HUMMING. HE NEVER COULD HOLD A TUNE.",
+        ]
+    }
+    if chapter == LAST_CHAPTER {
+        return [
+            "SMELL THAT? MUD. WONDERFUL MUD. IT IS $name, WANDERER.",
+            "ONE SEASON LEFT TO WAKE, AND THE YEAR IS WHOLE AGAIN.",
+            "I KNITTED A SCARF ON THE WAY. IT IS NOT FOR YOU. DO NOT LOOK SO HURT.",
+        ]
+    }
     [
         "ANOTHER SEASON, FAST ASLEEP. IT IS $name THIS TIME.",
-        "YOU KNOW WHAT TO DO. I WILL KEEP THE CAMP WARM.",
+        "YOU KNOW WHAT TO DO. OREN IS NAPPING. HE SAYS HE IS OWED A FEW MORNINGS.",
     ]
 }
 
 /// What Maren says when spoken to, by how many relics are home.
 pub fn keeper_lines(found: u64) -> Vec<str> {
     match found {
-        0 => ["LISTEN FOR THE STONES. THEY POINT TO THE NEAREST RELIC.", "REST HERE WHEN YOU ARE HURT. HUSKS DO NOT COME NEAR THE GATE."],
+        0 => ["LISTEN FOR THE STONES. THEY POINT TO THE NEAREST RELIC.", "REST HERE WHEN YOU ARE HURT. HUSKS DO NOT COME NEAR THE GATE.", "OTO THE TRADER CAME ASHORE TOO. HE TAKES ACORNS. LOOK UNDER THE OAKS."],
         1 => ["ONE ALREADY! LOOK, A RUNE ON THE GATE IS LIT.", "NO TWO GUARDIANS FIGHT ALIKE. WATCH FIRST. YOUR LIGHT PUTS OUT THEIR SPARKS.", "YOUR LANTERN NEEDS A MOMENT BETWEEN FLASHES. DO NOT WASTE IT."],
         2 => ["TWO. THE WIND CHANGED THIS MORNING. DID YOU FEEL IT?"],
         3 => ["THREE. MY BROTHER USED TO WALK THESE PATHS. HE HAD A LANTERN LIKE YOURS."],
@@ -67,8 +87,77 @@ pub fn voice(chapter: u64, heard: u64) -> Option<str> {
         "THE HUSKS DO NOT HATE YOU. THEY FOLLOW THE LIGHT BECAUSE THEY REMEMBER MORNING.",
         "TWO COULD SHARE THE WEIGHT OF THE GATE. I NEVER ASKED ANYONE. ASK SOMEONE.",
     ]
+    let third: [str; 6] = [
+        "IT IS COLD AHEAD. OR BEHIND. I HAVE STOPPED BEING SURE WHICH WAY I WALK.",
+        "A WOMAN IN A YELLOW SHAWL WAVED AT ME IN A DREAM. I WAVED BACK. IT SEEMED POLITE.",
+        "I TRIED TO GO HOME, BUT THE GATE ONLY OPENS FORWARD. SO I LEAVE MY VOICE BEHIND.",
+        "TODAY I FORGOT MY OWN NAME. A STONE TOLD IT TO ME. WAS THAT YOU?",
+        "SNOW FORGETS EVERY FOOTPRINT, AND NOBODY CALLS THE SNOW SAD.",
+        "I WILL WAIT AT THE NEXT GATE. IF I FORGET WHY I AM WAITING, PLEASE REMIND ME.",
+    ]
+    let fourth: [str; 6] = [
+        "THERE ARE FLOWERS HERE. I KNOW THE WORD FOR THEM. THAT MAKES IT A GOOD DAY.",
+        "SOMEONE IS COMING. TWO SETS OF FOOTSTEPS. ONE OF THEM IS COMPLAINING.",
+        "WHAT THE GATE TAKES, IT DOES NOT DESTROY. I CAN HEAR IT ALL, HERE IN THE STONES.",
+        "THAT IS WHAT THE HUMMING IS. EVERY NAME THE GATE EVER KEPT, TRYING NOT TO BE LOST.",
+        "THREE COULD CARRY IT. TWO TO HOLD THE GATE, AND ONE TO CALL THE NAMES BACK.",
+        "I AM CLOSE TO YOUR CAMP. I DID NOT WANT TO KNOCK. BRING THE RELICS. I WILL WAIT.",
+    ]
     if heard >= 6 { return .None }
-    match chapter { 0 => .Some(first[heard].clone()), 1 => .Some(second[heard].clone()), _ => .None }
+    match chapter { 0 => .Some(first[heard].clone()), 1 => .Some(second[heard].clone()), 2 => .Some(third[heard].clone()), 3 => .Some(fourth[heard].clone()), _ => .None }
+}
+
+/// The end of the story, at the last gate.
+pub fn finale() -> Vec<Line> {
+    [
+        Line { who: .Maren, text: "ALL FIVE. AND THERE IS SOMEBODY SITTING BY THE GATE." },
+        Line { who: .Oren, text: "HELLO. I AM SORRY, I KNOW THAT SHAWL. I DO NOT KNOW YOUR NAME." },
+        Line { who: .Maren, text: "IT IS MAREN, YOU GREAT TURNIP. I CUT IT INTO YOUR LANTERN." },
+        Line { who: .Oren, text: "MAREN. YES. YOU MAKE TERRIBLE TEA." },
+        Line { who: .Maren, text: "WANDERER, TAKE THAT SIDE. WE TWO HOLD THE GATE. OREN, CALL THEM BACK." },
+        Line { who: .Stone, text: "GOOD MORNING, SAY THE STONES. ALL OF THEM, ALL AT ONCE." },
+        Line { who: .Oren, text: "OREN. MY NAME IS OREN. AND LOOK, THE YEAR IS TURNING." },
+    ]
+}
+
+pub fn trader_lines(chapter: u64, raft: bool) -> Vec<str> {
+    if raft { return ["BACK AGAIN! HOW DOES SHE FLOAT? DO NOT ANSWER THAT."] }
+    if chapter == 0 {
+        return [
+            "OTO IS THE NAME, ACORNS ARE THE GAME. THE YEAR STOPPED. TRADE DID NOT.",
+            "I SAW LITTLE ISLETS OUT THERE, WITH CHESTS ON THEM. YOU WOULD NEED A RAFT.",
+        ]
+    }
+    ["YOU AGAIN! I SWEAR I ONLY WALKED IN A CIRCLE. SAME PRICES, OLD FRIEND."]
+}
+
+/// Pages Oren hid in the islet chests, in the order they are found.
+pub fn diary(chapter: u64, opened: u64) -> str {
+    let first: [str; 3] = [
+        "DAY 1. THE GATE OPENED FOR ME. MAREN CRIED AND SAID IT WAS THE WIND.",
+        "DAY 90. I ASKED A FERRYMAN HIS NAME. HE SAID WE HAD BEEN FRIENDS FOR YEARS.",
+        "DAY 212. IF I STOP THE YEAR, I STOP FORGETTING. SURELY NOBODY WILL MIND ONE LONG DAY.",
+    ]
+    let second: [str; 3] = [
+        "NO DATE. I FOUND A SCARF IN MY PACK. SOMEONE KNITTED IT FOR A LONG WALK.",
+        "NO DATE. EACH HUSK STANDS WHERE A MORNING SHOULD HAVE BEEN. I COUNT THEM TO SLEEP.",
+        "NO DATE. SOMEONE BRAVER IS BEHIND ME. I LEAVE THE LANTERN LIT SO THEY CAN SEE THE WAY.",
+    ]
+    let third: [str; 3] = [
+        "THE INK FROZE. I AM WRITING WITH A BURNT STICK. THE STICK IS GOOD COMPANY.",
+        "IF YOU FIND THIS: THE WOMAN WITH THE SHAWL MAKES HER TEA TOO STRONG. TELL HER I KNOW.",
+        "I DREW HER FACE SO I WOULD NOT LOSE IT. THEN I LOST THE DRAWING. LOOK OUT FOR IT.",
+    ]
+    let fourth: [str; 3] = [
+        "A DRAWING OF A WOMAN IN A SHAWL. ON THE BACK: MAREN. MY SISTER. DO NOT FORGET.",
+        "ONE HUSK SAT WITH ME UNTIL THE SKY WENT PINK. THEN IT WAS ONLY LEAVES, AND QUIET.",
+        "LAST PAGE. IT TURNS OUT YOU CAN PUT A HEAVY THING DOWN. SOMEONE ONLY HAS TO ASK.",
+    ]
+    if opened < 3 && chapter == 2 { return third[opened].clone() }
+    if opened < 3 && chapter == 3 { return fourth[opened].clone() }
+    if opened < 3 && chapter == 0 { return first[opened].clone() }
+    if opened < 3 && chapter == 1 { return second[opened].clone() }
+    "THE PAGE IS BLANK, BUT THE CORNER IS WORN SOFT, AS IF HELD MANY TIMES."
 }
 
 /// Said at the gate, before it opens. What Maren learns depends on how much of the voice was heard.
@@ -87,6 +176,12 @@ pub fn homecoming(chapter: u64, heard: u64, season: Season) -> Vec<str> {
             "OREN? YOU HEARD OREN? HE IS MY BROTHER. I CUT MY NAME INTO THAT LANTERN.",
             "SO THAT IS WHAT THE GATE TAKES. THEN WE OPEN IT TOGETHER THIS TIME. GIVE ME YOUR HAND.",
             "HE IS SOMEWHERE AHEAD OF US. LET US GO AND FIND HIM.",
+        ]
+    }
+    if chapter == 2 && told {
+        return [
+            "ALL FIVE. AND YOU ARE BLUE. COME HERE, STAND BY THE LANTERN.",
+            "HE SAID HE WOULD WAIT? AT THE NEXT GATE? THEN WHY ARE WE STILL TALKING?",
         ]
     }
     ["ALL FIVE. LISTEN, THE GATE IS WAKING.", "THE $name CAN END NOW. COME, THE NEXT SEASON IS STILL ASLEEP."]

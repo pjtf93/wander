@@ -18,6 +18,11 @@ pub struct App {
 }
 
 priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
+    if a.game.mode == .Shop && down {
+        let up = k is .Up || k == .Char { ch: 'w' }
+        let lower = k is .Down || k == .Char { ch: 's' }
+        if up || lower { a.game.choose(lower); return }
+    }
     match k {
         .Up => { a.game.held.up = down }
         .Down => { a.game.held.down = down }
@@ -183,6 +188,27 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
         ok = shot(mut sh, app, mut screen, mut pixels, "$dir/stone$i.png") && ok
         app.game.skip_talk()
     }
+    let oto = app.game.world.trader
+    app.game.warp(Spot { x: oto.x, y: oto.y + 1 })
+    app.game.acorns = 19
+    app.game.confirm()
+    for _ in 0..200 { app.game.step() }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/oto.png") && ok
+    app.game.skip_talk()
+    app.game.buy()
+    app.game.choose(true)
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/shop.png") && ok
+    app.game.mode = .Play
+    let isle = app.game.world.islets[0]
+    app.game.warp(Spot { x: isle.x, y: isle.y + 3 })
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/raft.png") && ok
+    app.game.warp(Spot { x: isle.x, y: isle.y + 1 })
+    for _ in 0..200 { app.game.step() }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/page.png") && ok
+    app.game.skip_talk()
+    let nut = app.game.world.acorns[0]
+    app.game.warp(Spot { x: nut.x, y: nut.y + 1 })
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/acorn.png") && ok
     for i in 0..3 {
         // A few steps to the right of a husk: chased, then with the lantern raised.
         let h = app.game.husks[i]
@@ -212,6 +238,16 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
     app.game.warp(home)
     app.game.skip_talk()
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/won.png") && ok
+    app.game.chapter = LAST_CHAPTER
+    app.game.welcome_oren()
+    app.game.open_scene(finale(), .Ending)
+    for _ in 0..300 { app.game.step() }
+    app.game.confirm()
+    for _ in 0..200 { app.game.step() }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/oren.png") && ok
+    app.game.skip_talk()
+    for _ in 0..240 { app.game.step() }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/ending.png") && ok
     if ok { 0 } else { 3 }
 }
 
@@ -219,7 +255,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Stdi
     let args = std.os.args()
     provide { ui.WindowHost } {
         if args.len() >= 2 && args[0] == "--shots" { return shots(args[1], if args.len() > 2 { std.num.parse_u64(args[2]) ?? 7 } else { 7 }) }
-        let picked = std.sys.Clock.now() / 1000 % 100_000
+        // The story begins in summer.
+        let picked = std.sys.Clock.now() / 1000 % 25_000 * 4 + 3
         // A chosen island is a side trip: it never touches the saved game.
         if args.len() > 0 { return play(Game.new(std.num.parse_u64(args[0]) ?? picked), picked, .None) }
         let home = std.sys.Env.var("HOME")

@@ -3,6 +3,10 @@ namespace wander
 
 /// The next darker colour of the same ground, for shadows.
 priv fn shaded(color: u8) -> u8 {
+    let frost = wander.art.FROST
+    let fresh = wander.art.FRESH
+    if color >= frost && color < frost + 4 { return if color < frost + 2 { frost + 3 } else { wander.art.RIME + 3 } }
+    if color >= fresh && color < fresh + 4 { return if color == fresh { fresh + 1 } else if color < fresh + 3 { fresh + 3 } else { wander.art.MOSS } }
     match color {
         wander.art.LEAF => wander.art.GREEN,
         wander.art.GREEN => wander.art.MOSS,
@@ -15,7 +19,7 @@ priv fn shaded(color: u8) -> u8 {
         wander.art.MEADOW_SHADE => wander.art.LITTER,
         wander.art.LITTER => wander.art.LITTER_SHADE,
         wander.art.LITTER_SHADE => wander.art.BARK,
-        _ => if color >= wander.art.AUTUMN_LEAVES { wander.art.LITTER_SHADE } else { color },
+        _ => if color >= wander.art.BLOSSOM { wander.art.FRESH + 3 } else if color >= wander.art.AUTUMN_LEAVES { wander.art.LITTER_SHADE } else { color },
     }
 }
 
@@ -55,7 +59,7 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
     match g.world.prop_at(tx, ty) {
         .Nothing => {}
         .Oak => {
-            let ramp = if g.world.season() == .Autumn { wander.art.AUTUMN_LEAVES + ((h >> 8) % 3).to_u8() * 6 } else { wander.art.LEAVES }
+            let ramp = look(g.world.season()).trees[(h >> 8) % 3]
             s.leafy(wander.art.TREES[h % 3], x - 2, y - 10, false, ramp)
         }
         .Pine => s.sprite(wander.art.PINE_TREE, x - 1, y - 12, false),
@@ -63,8 +67,26 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
         .Boulder => s.sprite(wander.art.BOULDER, x, y + 4, false),
         .Pillar => s.sprite(wander.art.PILLAR, x, y - 5, false),
         .Keeper => s.keeper(g, x, y),
+        .Trader => {
+            let nod: i64 = if (g.ticks / 50) % 2 == 0 { 0 } else { 1 }
+            s.shadow(x + 9, y + 14, 8, 2)
+            s.sprite(wander.art.OTO[9..18], x, y + 6, false)
+            s.sprite(wander.art.OTO[0..9], x, y - 3 + nod, false)
+        }
+        .Chest => {
+            let open = g.opened_at(Spot { x: tx, y: ty })
+            s.shadow(x + 9, y + 13, 8, 2)
+            s.sprite(if open { wander.art.CHEST_OPEN } else { wander.art.CHEST }, x + 1, y + 4, false)
+            if !open { s.sparkle(x + 2, y + 2, g.ticks) }
+        }
         .Stone => s.sprite(wander.art.LORE, x, y - 1, false),
-        .Flower => s.sprite(wander.art.FLOWER, x + 3, y + 4, h % 2 == 0),
+        .Flower => { if g.world.season() != .Winter { s.sprite(wander.art.FLOWER, x + 3, y + 4, h % 2 == 0) } }
+        .Oren => {
+            let breath: i64 = if (g.ticks / 46) % 2 == 0 { 0 } else { 1 }
+            s.shadow(x + 9, y + 14, 8, 2)
+            s.sprite(wander.art.OREN[9..18], x, y + 6, false)
+            s.sprite(wander.art.OREN[0..9], x, y - 3 + breath, false)
+        }
         .Reed => {
             let wind = (g.ticks / 24 + h) % 4
             let lean: i64 = if wind == 1 { 1 } else { 0 }
@@ -72,6 +94,11 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
             s.sprite(wander.art.REED_TOPS, x + 2 + lean, y + 5, false)
         }
     }
+}
+
+priv fn Game.opened_at(g: Game, c: Spot) -> bool {
+    for i in 0..g.world.islets.len() { if g.world.islets[i] == c { return g.opened[i] } }
+    false
 }
 
 /// Maren, with a mark over her head while she has news.
@@ -90,7 +117,7 @@ priv fn Screen.keeper(mut s: Screen, g: Game, x: i64, y: i64) {
 
 /// A husk with its feet at (x, y). It wears the colours of a season that is not this one.
 pub fn Screen.husk(mut s: Screen, h: Husk, season: Season, x: i64, y: i64, ticks: u64) {
-    let ramp = if season == .Autumn { wander.art.LEAVES } else { wander.art.AUTUMN_LEAVES }
+    let ramp = look(season).husk
     if h.asleep > 0 {
         // It stirs just before it wakes.
         let stir: i64 = if h.asleep < 70 && (h.asleep / 6) % 2 == 0 { 1 } else { 0 }
@@ -178,22 +205,6 @@ pub fn Screen.sparkle(mut s: Screen, x: i64, y: i64, ticks: u64) {
     }
 }
 
-/// Leaves blowing over meadow and forest. They wrap around the screen but drift with the world.
-pub fn Screen.falling_leaves(mut s: Screen, g: Game, camx: i64, camy: i64) {
-    let t = g.ticks.to_i64()
-    for i in 0i64..26 {
-        let h = hash(i, 5, 500)
-        let sway = (t / 12 + i) % 8
-        let bend = if sway < 4 { sway } else { 8 - sway }
-        let x = ((h % 240).to_i64() + t / 4 + bend + VIEW_W * 10 - camx) % VIEW_W
-        let y = (((h >> 16) % 160).to_i64() + t / (2 + i % 2) + VIEW_H * 14 - camy) % VIEW_H
-        if !(g.world.ground_at((camx + x) / TILE, (camy + y) / TILE) is .Forest | .Grass) { continue }
-        let color = wander.art.AUTUMN_LEAVES + ((h >> 32) % 3).to_u8() * 6
-        s.dot(x, y, color + 1)
-        s.dot(x + 1, if sway % 2 == 0 { y } else { y + 1 }, color + 2)
-    }
-}
-
 /// A fox with its feet at (x, y).
 pub fn Screen.fox(mut s: Screen, f: Fox, x: i64, y: i64, ticks: u64) {
     s.shadow(x, y + 1, 7, 1)
@@ -215,31 +226,42 @@ pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
     if g.safe > 0 && g.mode == .Play && (g.safe / 5) % 2 == 0 { return }
     let raised: i64 = if g.flaring() { 5 } else { 0 }
     // Four beats: one foot, passing, the other foot, passing. The body rises as the feet pass.
+    let afloat = g.afloat()
+    let walking = g.walking && !afloat
     let beat = (g.ticks / 7) % 4
-    let passing = g.walking && beat % 2 == 1
+    let passing = walking && beat % 2 == 1
     let bob: i64 = if passing { 1 } else { 0 }
     let x = px - 8
     let y = py - 15 - bob
-    s.shadow(px + 1, py + 1, 7, 2)
+    if afloat {
+        let rock: i64 = if (g.ticks / 26) % 2 == 0 { 0 } else { 1 }
+        s.sprite(wander.art.RAFT, px - 11, py - 4 + rock, false)
+        if g.walking && (g.ticks / 8) % 2 == 0 {
+            s.fill(px - 14, py + 5, 3, 1, wander.art.FOAM)
+            s.fill(px + 11, py + 3, 3, 1, wander.art.FOAM)
+        }
+    } else {
+        s.shadow(px + 1, py + 1, 7, 2)
+    }
     if g.facing is .Left | .Right {
         let left = g.facing == .Left
-        if g.walking { s.part(wander.art.SCARF[beat % 2], x, y + 7, -1, left) }
+        if walking { s.part(wander.art.SCARF[beat % 2], x, y + 7, -1, left) }
         if passing {
             s.part(wander.art.SIDE_PASS, x, y + 16, 0, left)
-        } else if g.walking {
+        } else if walking {
             s.part(wander.art.SIDE_STRIDES[beat / 2], x, y + 16, 0, left)
         } else {
             s.part(wander.art.SIDE_STAND, x, y + 16, 0, left)
         }
         s.part(wander.art.HERO_SIDE, x, y, 0, left)
-        let swing: i64 = if !g.walking || passing { 6 } else if beat == 0 { 8 } else { 4 }
+        let swing: i64 = if !walking || passing { 6 } else if beat == 0 { 8 } else { 4 }
         s.part(wander.art.HAND, x, y + 12, swing, left)
         s.part(wander.art.LANTERN, x, y + 11 - raised, swing + 3, left)
         return
     }
     if passing {
         s.part(wander.art.LEGS_PASS, x, y + 16, 0, false)
-    } else if g.walking {
+    } else if walking {
         s.part(wander.art.LEGS_STEP, x, y + 16, 0, beat == 2)
     } else {
         s.part(wander.art.LEGS_STAND, x, y + 16, 0, false)
@@ -251,7 +273,7 @@ pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
         if g.ticks % 210 < 9 { s.part(wander.art.EYELIDS, x, y + 6, 5, false) }
     }
     // The arm opposite the planted foot swings forward.
-    if g.walking && !passing {
+    if walking && !passing {
         if beat == 0 { s.part(wander.art.RAISED_ARMS[1], x, y + 12, 12, false) } else { s.part(wander.art.RAISED_ARMS[0], x, y + 12, 1, false) }
     }
     if g.facing == .Down { s.part(wander.art.LANTERN, x, y + 11 - raised, 12, false) }

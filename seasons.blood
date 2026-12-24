@@ -1,0 +1,113 @@
+/// What each season changes: ground, foliage, weather, ice, and the husks' borrowed colours.
+namespace wander
+
+@derive(Copy)
+pub struct Look {
+    pub meadow: u8
+    pub meadow_shade: u8
+    pub wood: u8
+    pub wood_shade: u8
+    /// Specks on the forest floor: fallen leaves, blossom or bright grass.
+    pub flecks: [u8; 3]
+    /// Colour ramps the leafy trees choose from.
+    pub trees: [u8; 3]
+    /// Husks are days that never ended, so they wear another season.
+    pub husk: u8
+}
+
+pub fn look(s: Season) -> Look {
+    let red = wander.art.AUTUMN_LEAVES
+    let pink = wander.art.BLOSSOM
+    match s {
+        .Summer => Look {
+            meadow: wander.art.LEAF, meadow_shade: wander.art.GREEN, wood: wander.art.GREEN, wood_shade: wander.art.MOSS
+            flecks: [wander.art.LEAF, wander.art.LEAF, wander.art.MOSS]
+            trees: [wander.art.LEAVES, wander.art.LEAVES, wander.art.LEAVES], husk: red
+        },
+        .Autumn => Look {
+            meadow: wander.art.MEADOW, meadow_shade: wander.art.MEADOW_SHADE, wood: wander.art.LITTER, wood_shade: wander.art.LITTER_SHADE
+            flecks: [red + 1, red + 7, red + 13]
+            trees: [red, red + 6, red + 12], husk: wander.art.LEAVES
+        },
+        .Winter => Look {
+            meadow: wander.art.FROST, meadow_shade: wander.art.FROST + 1, wood: wander.art.FROST + 2, wood_shade: wander.art.FROST + 3
+            flecks: [wander.art.WHITE, wander.art.WHITE, wander.art.FROST]
+            trees: [wander.art.RIME, wander.art.RIME, wander.art.RIME], husk: pink
+        },
+        .Spring => Look {
+            meadow: wander.art.FRESH, meadow_shade: wander.art.FRESH + 1, wood: wander.art.FRESH + 2, wood_shade: wander.art.FRESH + 3
+            flecks: [pink + 1, pink + 2, wander.art.WHITE]
+            trees: [pink, pink + 6, wander.art.LEAVES], husk: wander.art.RIME
+        },
+    }
+}
+
+/// In winter the shallows freeze hard enough for one careful person.
+pub fn World.frozen(w: World, x: i64, y: i64) -> bool {
+    w.season() == .Winter && w.ground_at(x, y) == .Shallow
+}
+
+pub fn ice_pixel(wx: i64, wy: i64) -> u8 {
+    let crack = (wx * 3 + wy * 7 + (wy / 9) * 5) % 61
+    if crack == 0 || (wx + wy * 2) % 47 == 0 { wander.art.WHITE } else if hash(wx / 5, wy / 2, 21) % 9 == 0 { wander.art.FROST + 1 } else { wander.art.ICE }
+}
+
+/// Leaves in autumn, petals in spring, snow in winter. They wrap around the screen but drift with the world.
+pub fn Screen.weather(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let season = g.world.season()
+    if season == .Summer { return }
+    let snow = season == .Winter
+    let l = look(season)
+    let t = g.ticks.to_i64()
+    let count: i64 = if snow { 70 } else { 26 }
+    for i in 0..count {
+        let h = hash(i, 5, 500)
+        let sway = (t / 12 + i) % 8
+        let bend = if sway < 4 { sway } else { 8 - sway }
+        let x = ((h % 240).to_i64() + t / 4 + bend + VIEW_W * 10 - camx) % VIEW_W
+        let y = (((h >> 16) % 160).to_i64() + t / (2 + i % 2) + VIEW_H * 14 - camy) % VIEW_H
+        if snow {
+            s.dot(x, y, if i % 3 == 0 { wander.art.FROST + 1 } else { wander.art.WHITE })
+            if i % 5 == 0 { s.dot(x + 1, y, wander.art.WHITE) }
+            continue
+        }
+        if !(g.world.ground_at((camx + x) / TILE, (camy + y) / TILE) is .Forest | .Grass) { continue }
+        let ramp = l.trees[(h >> 32) % 3]
+        s.dot(x, y, ramp + 1)
+        s.dot(x + 1, if sway % 2 == 0 { y } else { y + 1 }, ramp + 2)
+    }
+}
+
+/// The last picture: three people under one tree from each season.
+pub fn Screen.ending(mut s: Screen, g: Game) {
+    s.fill(0, 0, VIEW_W, VIEW_H, wander.art.DEEP)
+    s.fill(0, 62, VIEW_W, 18, wander.art.BLUE)
+    s.fill(0, 80, VIEW_W, 12, wander.art.FOAM)
+    // The sun comes up slowly, for the first time in years.
+    let rise = std.num.min(g.ticks_since_end() / 6, 34).to_i64()
+    for dy in -15i64..16 {
+        for dx in -15i64..16 {
+            let y = 108 - rise + dy
+            if dx * dx + dy * dy <= 225 && y < 92 { s.dot(120 + dx, y, if dx * dx + dy * dy < 150 { wander.art.SPARK } else { wander.art.GOLD }) }
+        }
+    }
+    let seasons: [Season; 4] = [.Summer, .Autumn, .Winter, .Spring]
+    for i in 0..4 {
+        let l = look(seasons[i])
+        let left = i.to_i64() * 60
+        for y in 92i64..124 {
+            for x in left..(left + 60) { s.dot(x, y, if hash(x / 2, y, 9) % 64 < 5 { l.meadow_shade } else { l.meadow }) }
+        }
+        for k in 0..2 {
+            let x = left + 5 + k.to_i64() * 29
+            if i == 1 && k == 1 || i == 2 && k == 0 { continue }
+            s.shadow(x + 12, 104, 10, 3)
+            s.leafy(wander.art.TREES[(i + k) % 3], x, 80, false, l.trees[k])
+        }
+    }
+    s.sprite(wander.art.MAREN, 90, 92, false)
+    s.sprite(wander.art.HERO_FRONT, 112, 93, false)
+    s.sprite(wander.art.LEGS_STAND, 112, 109, false)
+    s.sprite(wander.art.OREN, 134, 93, false)
+    s.fill(0, 124, VIEW_W, 36, wander.art.INK)
+}

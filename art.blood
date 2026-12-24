@@ -2,7 +2,7 @@
 namespace wander.art
 
 /// The whole game is drawn with these colours. The index is what a screen pixel stores.
-pub const PALETTE: [u32; 76] = [
+pub const PALETTE: [u32; 102] = [
     0x14101f, 0x2b2440, 0x1f3a6e, 0x2f6fa8, 0x7cc6d6, 0x1e4d3a, 0x3a8049, 0x7bb553,
     0xe6c98a, 0xc79f5e, 0xd9824a, 0xa14b35, 0xf2f0e4, 0xb9d3dd, 0x7d7a8c, 0x4d4a63,
     0xf0b48a, 0xffd24a, 0xd8394b, 0x6b4230, 0x4fe0b5, 0xdda35f, 0x2c6640, 0x9d9aa8,
@@ -17,6 +17,13 @@ pub const PALETTE: [u32; 76] = [
     // Moonlight and tide, for guardians.
     0xe8ecff, 0xb9c0ea, 0x8a8fd6, 0x5c60b0, 0x3f3c7c, 0x221c3e,
     0xc8fff0, 0x7cdcd6, 0x3fa9bd, 0x2f6fa8, 0x274a86, 0x1b2350,
+    // Winter: frosted meadow and wood, then rime on the trees.
+    0xe3ecf2, 0xc6d6e2, 0xc9d8e2, 0xa9bfd0,
+    0xffffff, 0xe4eef6, 0xbdd3e2, 0x8fb0c8, 0x5f7fa0, 0x2f4668,
+    // Spring: fresh meadow and wood, then pink and white blossom.
+    0x9ed65c, 0x74bb4e, 0x56a85c, 0x3d8a55,
+    0xffe3ec, 0xffb8d0, 0xf285ae, 0xc45a8c, 0x8a3f74, 0x4f2a54,
+    0xffffff, 0xfbe9ef, 0xe6c3d4, 0xb890b0, 0x7d6488, 0x463a5c,
 ]
 
 pub const INK: u8 = 0
@@ -42,6 +49,7 @@ pub const MOSS: u8 = 22
 pub const STONE: u8 = 23
 pub const LEAVES: u8 = 24
 pub const BARK: u8 = 31
+pub const LILAC: u8 = 32
 pub const SPARK: u8 = 40
 pub const MEADOW: u8 = 42
 pub const MEADOW_SHADE: u8 = 43
@@ -51,6 +59,10 @@ pub const LITTER_SHADE: u8 = 45
 pub const AUTUMN_LEAVES: u8 = 46
 /// Each guardian's own ramp, in the order of the relics: gold, moonlight, leaf, tide, red.
 pub const GUARDIAN_RAMPS: [u8; 5] = [58, 64, 24, 70, 46]
+pub const FROST: u8 = 76
+pub const RIME: u8 = 80
+pub const FRESH: u8 = 86
+pub const BLOSSOM: u8 = 90
 pub const CLEAR: u8 = 255
 
 /// The palette index a sprite letter stands for.
@@ -644,6 +656,98 @@ pub const MOTE: [str; 6] = [
     "FABBCF",
     ".FBCF.",
     "..FF..",
+]
+
+pub const OTO: [str; 18] = [
+    "......NNNN......",
+    ".....NAABBN.....",
+    ".....NABBCN.....",
+    "..NNNNPPPPQNNNN.",
+    ".NABBBBBBCCCCDN.",
+    "..NNNNNNNNNNNN..",
+    "....NeNeeNeN....",
+    "....NeNeeNSN....",
+    "....NGuuuuIN....",
+    "..NNGuuuuuuINN..",
+    ".NCCNGuuuuINDDN.",
+    ".NCCCNGuuINDDDN.",
+    ".NeNCCNNNNDDNSN.",
+    ".NNNCCCyWDDDNNN.",
+    "...NCCCCDDDEN...",
+    "...NCCCDDDDEN...",
+    "...NuuINNIuuN...",
+    "...NNNN..NNNN...",
+]
+
+pub const RAFT: [str; 10] = [
+    "..NNNNNNNNNNNNNNNNNN..",
+    ".NGGGGuGGGGGuGGGGGuuN.",
+    ".NuuuuIuuuuuIuuuuuIIN.",
+    "NNNNNNNNNNNNNNNNNNNNNN",
+    "NGGGGuGGGGGuGGGGGGGuuN",
+    "NuuuuIuuuuuIuuuuuuuIIN",
+    "NNNNNNNNNNNNNNNNNNNNNN",
+    ".NGGGGuGGGGGuGGGGGuuN.",
+    ".NuuuuIuuuuuIuuuuuIIN.",
+    "..NNNNNNNNNNNNNNNNNN..",
+]
+
+pub const CHEST: [str; 10] = [
+    "..NNNNNNNNNN..",
+    ".NGGGGGGuuuuN.",
+    "NGGuuuuuuuuuIN",
+    "NGuuuuyyuuuIIN",
+    "NNNNNNyyNNNNNN",
+    "NGuuuuWWuuuIIN",
+    "NGuuuuuuuuuIIN",
+    "NGuuuuuuuuuIIN",
+    "NIIIIIIIIIIIIN",
+    ".NNNNNNNNNNNN.",
+]
+
+pub const CHEST_OPEN: [str; 10] = [
+    "..NNNNNNNNNN..",
+    ".NuuuuuuuuuuN.",
+    "NIIIIIIIIIIIIN",
+    "NNNNNNNNNNNNNN",
+    "NnnnnnnnnnnnnN",
+    "NGuuuuWWuuuIIN",
+    "NGuuuuuuuuuIIN",
+    "NGuuuuuuuuuIIN",
+    "NIIIIIIIIIIIIN",
+    ".NNNNNNNNNNNN.",
+]
+
+pub const ACORN: [str; 8] = [
+    "...IB..",
+    ".IIIII.",
+    "IGGuuuI",
+    "IIIIIII",
+    "IVyyWWI",
+    "IyyyWWI",
+    ".IyWWI.",
+    "..III..",
+]
+
+pub const OREN: [str; 18] = [
+    "......NNNN......",
+    "....NNhhxxNN....",
+    "...NhhhxxxxxN...",
+    "..NhhxxxxxxxmN..",
+    "..NhxNNNNNNxmN..",
+    "..NxNeeeeeSNmN..",
+    "..NxNeNeeNSNmN..",
+    "..NxNeNeeNSNmN..",
+    "..NmxNhhhhNmmN..",
+    "...NyyyyyyWWN...",
+    "..NxWyyyWWWWmN..",
+    ".NhxxxyWNxxxmmN.",
+    ".NxxxxyWNxxxmmN.",
+    ".NeNxxxxxxxmNSN.",
+    "..NNmxxxxxmmNN..",
+    "...NmmmmmmmmN...",
+    "...NuuN..NuuN...",
+    "...NNNN..NNNN...",
 ]
 
 /// 5 by 7 glyphs, one byte per column with the top pixel in bit 0: space to `Z`.
