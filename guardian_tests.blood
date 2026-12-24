@@ -1,0 +1,116 @@
+namespace wander.guardian_tests
+
+/// A hero in front of shrine `i`, with nobody else around.
+priv fn facing(i: u64) -> wander.Game {
+    let g = wander.Game.new(7)
+    g.confirm()
+    g.skip_talk()
+    g.husks = []
+    g.foxes = []
+    let r = g.world.relics[i]
+    let (x, y) = wander.center(wander.Spot { x: r.x, y: r.y + 2 })
+    g.x = x
+    g.y = y
+    g.step()
+    g
+}
+
+priv fn mood(g: wander.Game) -> wander.Mood {
+    if g.guardian is .Some(b) { return b.mood }
+    assert false
+    .Waking
+}
+
+priv fn until(mut g: wander.Game, m: wander.Mood) {
+    let n: u64 = 0
+    while mood(g) != m {
+        g.safe = 10
+        g.step()
+        n += 1
+        assert n < 1000
+    }
+}
+
+test "a guardian keeps its relic until it is calmed" {
+    let g = facing(0)
+    assert g.guardian is .Some(_)
+    let (x, y) = wander.center(g.world.relics[0])
+    g.x = x
+    g.y = y
+    g.safe = 10
+    g.step()
+    assert !g.found[0]
+    g.calm[0] = true
+    g.step()
+    assert g.found[0]
+}
+
+test "only a tired guardian heeds the lantern, and three flashes calm it" {
+    for i in 0u64..5 {
+        let g = facing(i)
+        until(mut g, .Attack)
+        g.flare_wait = 0
+        g.flare()
+        g.safe = 10
+        g.step()
+        assert mood(g) == .Attack
+        for n in 0u64..3 {
+            until(mut g, .Tired)
+            let .Some(b) = g.guardian else { assert false; return }
+            // Step up to it and raise the lantern.
+            g.x = b.x
+            g.y = b.y + 20 * wander.SUB
+            g.flare_wait = 0
+            g.hearts = 1
+            g.flare()
+            g.safe = 10
+            g.step()
+            assert g.calm[i] == (n == 2)
+            assert g.hearts == 2
+        }
+        assert g.guardian is .None
+    }
+}
+
+test "every guardian can hurt a hero who stands still" {
+    for i in 0u64..5 {
+        let g = facing(i)
+        let hurt = false
+        for _ in 0..2500 {
+            g.step()
+            if g.hearts < 3 || g.mode == .Talk { hurt = true; break }
+        }
+        assert hurt
+    }
+}
+
+test "the lantern puts out sparks" {
+    let g = facing(3)
+    g.motes = [wander.Mote { x: g.x + 30 * wander.SUB, y: g.y, dx: -10, dy: 0, left: 60 }]
+    g.flare()
+    g.step()
+    assert g.motes.len() == 0
+}
+
+test "walking away sends a guardian back to sleep" {
+    let g = facing(2)
+    g.soothed[2] = 2
+    let (x, y) = wander.center(g.world.spawn)
+    g.x = x
+    g.y = y
+    g.step()
+    assert g.guardian is .None
+    assert !g.calm[2]
+    // It wakes as calm as it was left.
+    let r = g.world.relics[2]
+    let (bx, by) = wander.center(wander.Spot { x: r.x, y: r.y + 2 })
+    g.x = bx
+    g.y = by
+    g.step()
+    let .Some(b) = g.guardian else { assert false; return }
+    assert b.calmed == 2
+}
+
+test "the wave is a circle" {
+    assert wander.wave(0) == 0 && wander.wave(64) == 64 && wander.wave(128) == 0 && wander.wave(192) == -64
+}

@@ -198,6 +198,13 @@ priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
             if f.y / SUB / TILE != ty { continue }
             s.fox(f, f.x / SUB - camx, f.y / SUB - camy, g.ticks)
         }
+        for h in g.husks {
+            if h.y / SUB / TILE != ty { continue }
+            s.husk(h, g.world.season(), h.x / SUB - camx, h.y / SUB - camy, g.ticks)
+        }
+        if g.guardian is .Some(b) {
+            if b.y / SUB / TILE == ty { s.guardian(b, b.x / SUB - camx, b.y / SUB - camy, g.ticks) }
+        }
         if hero_row == ty { s.hero(g, g.x / SUB - camx, g.y / SUB - camy) }
     }
 }
@@ -253,6 +260,14 @@ priv fn Screen.hud(mut s: Screen, g: Game) {
             s.fill(x + 3, 7, 4, 4, wander.art.SLATE)
         }
     }
+    for i in 0..MAX_HEARTS {
+        s.sprite(if i < g.hearts { wander.art.HEART } else { wander.art.HEART_EMPTY }, 4 + i.to_i64() * 8, 17, false)
+    }
+    // The lantern's rest, as a bar that fills beside it.
+    s.sprite(wander.art.LANTERN, 32, 17, false)
+    let ready = ((FLARE_REST - g.flare_wait) * 18 / FLARE_REST).to_i64()
+    s.fill(39, 19, 20, 4, wander.art.INK)
+    s.fill(40, 20, ready, 2, if g.flare_wait == 0 { wander.art.GOLD } else { wander.art.RUST })
     let t = g.tile()
     s.frame(VIEW_W - 41, 4, 37, 29)
     s.chart(g, VIEW_W - 41, 4, 37, 29, t.x - 18, t.y - 14)
@@ -274,6 +289,27 @@ priv fn Screen.message(mut s: Screen, text: str) {
     s.text(12, y, text[0..cut], wander.art.WHITE)
     if two { s.text(12, y + 10, text[(cut + 1)..text.len()], wander.art.WHITE) }
 }
+
+/// A conversation: a name, then the page written out letter by letter.
+priv fn Screen.talk(mut s: Screen, g: Game) {
+    let stone = g.speaker == .Stone
+    let tint = if stone { wander.art.TEAL } else { wander.art.GOLD }
+    let name = if stone { "THE STONE" } else { "MAREN" }
+    s.frame(8, VIEW_H - 48, VIEW_W - 16, 42)
+    s.frame(12, VIEW_H - 57, name.len().to_i64() * 6 + 5, 11)
+    s.text(15, VIEW_H - 55, name, tint)
+    let left = g.page_age
+    let y = VIEW_H - 41
+    for line in wrap(g.pages[g.page], PAGE_WIDTH) {
+        let n = std.num.min(left, line.len())
+        s.text(13, y, line[0..n], if stone { wander.art.ICE } else { wander.art.WHITE })
+        left -= n
+        y += 11
+    }
+    if g.page_age >= g.pages[g.page].len() && (g.ticks / 20) % 2 == 0 { s.fill(VIEW_W - 17, VIEW_H - 14, 4, 4, tint) }
+}
+
+pub const PAGE_WIDTH: u64 = 35
 
 priv fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
@@ -319,8 +355,10 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         return
     }
     let limit = SIZE * TILE
-    let camx = std.num.clamp(g.x / SUB - VIEW_W / 2, 0, limit - VIEW_W)
-    let camy = std.num.clamp(g.y / SUB - VIEW_H / 2, 0, limit - VIEW_H)
+    let camx = std.num.clamp((g.x + g.lean_x) / SUB - VIEW_W / 2, 0, limit - VIEW_W)
+    // The banners cover the top, so the camp sits a little lower under them.
+    let lower: i64 = if g.mode is .Title | .Won { 15 } else { 0 }
+    let camy = std.num.clamp((g.y + g.lean_y) / SUB - VIEW_H / 2 - lower, 0, limit - VIEW_H)
     s.ground(g, camx, camy)
     let home = g.world.spawn
     s.gate(g, home.x * TILE - camx, home.y * TILE - camy)
@@ -328,11 +366,19 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
     s.standing(g, camx, camy)
     if g.world.season() == .Autumn { s.falling_leaves(g, camx, camy) }
     s.fog(g, camx, camy)
+    if g.guardian is .Some(b) {
+        for m in g.motes { s.leafy(wander.art.MOTE, m.x / SUB - camx - 3, m.y / SUB - camy - 3, false, wander.art.GUARDIAN_RAMPS[b.which % 5]) }
+    }
+    if g.flaring() { s.flash(g.x / SUB - camx, g.y / SUB - camy - 6, FLARE_REST - g.flare_wait) }
     match g.mode {
         .Title => {
             s.banner("WANDER", wander.art.GOLD)
             s.text_mid(118, "ARROWS OR WASD: WALK   M: MAP", wander.art.WHITE)
-            if (g.ticks / 30) % 2 == 0 { s.text_mid(136, "PRESS SPACE", wander.art.TEAL) }
+            if g.returning {
+                s.text_mid(136, "SPACE: CONTINUE   N: NEW GAME", wander.art.TEAL)
+            } else if (g.ticks / 30) % 2 == 0 {
+                s.text_mid(136, "PRESS SPACE", wander.art.TEAL)
+            }
         }
         .Won => {
             let secs = g.play_ticks / 60
@@ -342,8 +388,9 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
             s.banner("HOME", wander.art.TEAL)
             s.text_mid(112, "ALL FIVE RELICS IN $m:$sec", wander.art.WHITE)
             s.text_mid(124, "$pct% OF THE ISLAND SEEN", wander.art.WHITE)
-            if (g.ticks / 30) % 2 == 0 { s.text_mid(142, "SPACE: NEW ISLAND", wander.art.GOLD) }
+            if (g.ticks / 30) % 2 == 0 { s.text_mid(142, "SPACE: WALK THROUGH THE GATE", wander.art.GOLD) }
         }
+        .Talk => s.talk(g),
         _ => s.hud(g),
     }
 }

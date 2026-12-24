@@ -1,0 +1,196 @@
+/// The five shrine guardians. Each attacks in its own way, then tires; only a tired guardian heeds the
+/// lantern, and three flashes calm it. It remembers them, even if the hero falls or walks away.
+namespace wander
+
+pub const CALMING: u64 = 3
+const WAKE_TILES: i64 = 4
+const LEAVE_TILES: i64 = 9
+pub const WAKING: u64 = 50
+const READY: u64 = 45
+pub const TIRED: u64 = 110
+const REELING: u64 = 40
+
+@derive(Copy, Eq)
+pub enum Mood { Waking, Ready, Attack, Tired, Reeling }
+
+@derive(Copy)
+pub struct Guardian {
+    /// Which relic it keeps, 0 to 4. That decides its attack.
+    pub which: u64
+    pub x: i64
+    pub y: i64
+    pub mood: Mood = .Waking
+    pub age: u64 = 0
+    pub calmed: u64 = 0
+    pub vx: i64 = 0
+    pub vy: i64 = 0
+}
+
+/// A spark thrown by a guardian. Pillars, trees and the lantern stop it.
+@derive(Copy)
+pub struct Mote { pub x: i64, pub y: i64, pub dx: i64, pub dy: i64, pub left: u64 }
+
+pub const GUARDIAN_NAMES: [str; 5] = ["SUN", "MOON", "SEED", "TIDE", "EMBER"]
+
+const WAVE: [i64; 17] = [0, 12, 24, 36, 45, 53, 59, 63, 64, 63, 59, 53, 45, 36, 24, 12, 0]
+
+/// Sine of `turn` 256ths of a circle, scaled to 64.
+pub fn wave(turn: u64) -> i64 {
+    let t = turn % 256
+    let half = t % 128
+    let i = half / 8
+    let f = (half % 8).to_i64()
+    let v = (WAVE[i] * (8 - f) + WAVE[i + 1] * f) / 8
+    if t < 128 { v } else { -v }
+}
+
+priv fn attack_length(which: u64) -> u64 { match which { 0 => 190, 1 => 160, 2 => 150, 3 => 135, _ => 150 } }
+
+priv fn Game.throw(mut g: Game, x: i64, y: i64, turn: u64) {
+    g.motes.push(Mote { x, y, dx: wave(turn + 64) * 19 / 64, dy: wave(turn) * 19 / 64, left: 85 })
+}
+
+/// The turn that points from (x, y) at the hero, to the nearest of 32 directions.
+priv fn Game.aim(g: Game, x: i64, y: i64) -> u64 {
+    let best: u64 = 0
+    let best_dot: i64 = -1_000_000_000
+    for i in 0u64..32 {
+        let dot = wave(i * 8 + 64) * (g.x - x) + wave(i * 8) * (g.y - y)
+        if dot > best_dot { best_dot = dot; best = i * 8 }
+    }
+    best
+}
+
+priv fn Game.attack(mut g: Game, mut b: Guardian, cx: i64, cy: i64) {
+    let t = b.age
+    match b.which {
+        0 => {
+            // Sun: circles the shrine, tightening. The middle is safe.
+            let turn = t * 3
+            b.x = cx + wave(turn + 64) * 38 * SUB / 64
+            b.y = cy + wave(turn) * 34 * SUB / 64
+            if t % 48 == 24 { g.throw(b.x, b.y, g.aim(b.x, b.y)) }
+        }
+        1 => {
+            // Moon: vanishes, reappears elsewhere and throws one aimed spark.
+            if t % 40 == 1 {
+                let turn = hash((g.ticks % 4096).to_i64(), 3, 700) % 8 * 32
+                b.x = cx + wave(turn + 64) * 36 * SUB / 64
+                b.y = cy + wave(turn) * 32 * SUB / 64
+            }
+            if t % 40 == 24 { g.throw(b.x, b.y, g.aim(b.x, b.y)) }
+        }
+        2 => {
+            // Seed: sows four ways, then between them.
+            if t % 30 == 10 {
+                let twist: u64 = if (t / 30) % 2 == 0 { 0 } else { 32 }
+                for i in 0u64..4 { g.throw(b.x, b.y, i * 64 + twist) }
+            }
+        }
+        3 => {
+            // Tide: slow rings of eight. Stand between two sparks, or behind a pillar.
+            if t % 45 == 12 {
+                let twist = (t / 45) * 16
+                for i in 0u64..8 { g.throw(b.x, b.y, i * 32 + twist) }
+            }
+        }
+        _ => {
+            // Ember: winds up, then charges where you were.
+            let beat = t % 50
+            if beat == 16 {
+                let turn = g.aim(b.x, b.y)
+                b.vx = wave(turn + 64) * 40 / 64
+                b.vy = wave(turn) * 40 / 64
+            }
+            if beat > 20 && beat < 46 {
+                let reach = 58 * SUB
+                b.x = std.num.clamp(b.x + b.vx, cx - reach, cx + reach)
+                b.y = std.num.clamp(b.y + b.vy, cy - reach, cy + reach)
+            }
+        }
+    }
+}
+
+priv fn Game.step_motes(mut g: Game) {
+    let lit = g.flaring()
+    let reach = FLARE_REACH * SUB
+    let kept: Vec<Mote> = []
+    let struck: Option<Mote> = .None
+    for m in g.motes {
+        let n = Mote { x: m.x + m.dx, y: m.y + m.dy, dx: m.dx, dy: m.dy, left: m.left - 1 }
+        let ax = g.x - n.x
+        let ay = g.y - 5 * SUB - n.y
+        if n.left == 0 || (lit && ax * ax + ay * ay < reach * reach) { continue }
+        if !g.world.walkable(n.x / (TILE * SUB), n.y / (TILE * SUB)) { continue }
+        if g.safe == 0 && ax * ax < 96 * 96 && ay * ay < 112 * 112 { struck = .Some(n); continue }
+        kept.push(n)
+    }
+    g.motes = move kept
+    if struck is .Some(m) { g.hurt(m.dx * 20, m.dy * 20) }
+}
+
+priv fn Game.wake_guardian(mut g: Game) {
+    let t = g.tile()
+    for i in 0..g.world.relics.len() {
+        if g.found[i] || g.calm[i] || distance2(t, g.world.relics[i]) > WAKE_TILES * WAKE_TILES { continue }
+        let (x, y) = center(g.world.relics[i])
+        g.guardian = .Some(Guardian { which: i, x, y: y - 20 * SUB, calmed: g.soothed[i] })
+        let name = GUARDIAN_NAMES[i % 5]
+        g.say("THE $name GUARDIAN WAKES!")
+        return
+    }
+}
+
+pub fn Game.step_guardian(mut g: Game) {
+    g.step_motes()
+    if g.mode != .Play { return }
+    let .Some(b) = g.guardian else { g.wake_guardian(); return }
+    let shrine = g.world.relics[b.which]
+    let (cx, cy) = center(shrine)
+    if distance2(g.tile(), shrine) > LEAVE_TILES * LEAVE_TILES {
+        g.guardian = .None
+        g.motes = []
+        return
+    }
+    b.age += 1
+    let ax = g.x - b.x
+    let ay = g.y - b.y
+    match b.mood {
+        .Waking => { if b.age > WAKING { b.mood = .Ready; b.age = 0 } }
+        .Ready => {
+            // Drifts back to its place behind the relic while it gathers itself.
+            b.x += (cx - b.x) / 10
+            b.y += (cy - 20 * SUB - b.y) / 10
+            if b.age > READY { b.mood = .Attack; b.age = 0 }
+        }
+        .Attack => {
+            g.attack(mut b, cx, cy)
+            if g.safe == 0 && ax * ax < 176 * 176 && ay * ay < 160 * 160 { g.hurt(ax, ay) }
+            if g.mode != .Play { return }
+            if b.age > attack_length(b.which) { b.mood = .Tired; b.age = 0 }
+        }
+        .Tired => {
+            let reach = (FLARE_REACH + 8) * SUB
+            if g.flaring() && ax * ax + ay * ay < reach * reach {
+                b.calmed += 1
+                g.soothed[b.which] = b.calmed
+                // Its thanks: a heart.
+                g.hearts = std.num.min(g.hearts + 1, MAX_HEARTS)
+                b.age = 0
+                b.mood = .Reeling
+                if b.calmed >= CALMING {
+                    g.calm[b.which] = true
+                    g.guardian = .None
+                    g.motes = []
+                    g.say("THE GUARDIAN BOWS. THE RELIC IS YOURS.")
+                    return
+                }
+            } else if b.age > TIRED {
+                b.mood = .Ready
+                b.age = 0
+            }
+        }
+        .Reeling => { if b.age > REELING { b.mood = .Ready; b.age = 0 } }
+    }
+    g.guardian = .Some(b)
+}

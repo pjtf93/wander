@@ -1,0 +1,109 @@
+/// Every line of the story. Pages are upper case because the font is; each fits a three-line box.
+namespace wander
+
+@derive(Copy, Eq)
+pub enum Speaker { Maren, Stone }
+
+pub fn season_name(s: Season) -> str { if s == .Autumn { "AUTUMN" } else { "SUMMER" } }
+
+/// Maren's welcome. `chapter` counts the islands already mended.
+pub fn intro(chapter: u64, season: Season) -> Vec<str> {
+    let name = season_name(season)
+    if chapter == 0 {
+        return [
+            "THERE YOU ARE, WANDERER. YOU SLEPT A LONG TIME. SO DID EVERYTHING ELSE.",
+            "THE YEAR HAS STOPPED. IT HAS BEEN $name HERE FOR LONGER THAN I CAN COUNT.",
+            "FIVE RELICS TURNED THE SEASONS. SOMEONE TOOK THEM FROM THE GATE AND HID THEM.",
+            "BRING THEM HOME. THE OLD STONES HUM, AND THEY KNOW THE WAY.",
+            "EACH SHRINE HAS A GUARDIAN. LET IT TIRE ITSELF OUT, THEN SHOW IT YOUR LIGHT.",
+            "MIND THE HUSKS. RAISE YOUR LANTERN WITH SPACE AND THEY FALL ASLEEP.",
+            "AND IF YOU FALL, I WILL CARRY YOU BACK. I ALWAYS DO.",
+        ]
+    }
+    if chapter == 1 {
+        return [
+            "$name. I CAN SMELL IT. YOU MOVED THE YEAR, WANDERER.",
+            "BUT IT CAUGHT AGAIN, HERE. FIVE MORE RELICS, FIVE MORE SHRINES.",
+            "THE STONES SOUND CLOSER TODAY. DO THEY EVER SAY A NAME?",
+        ]
+    }
+    [
+        "ANOTHER SEASON, FAST ASLEEP. IT IS $name THIS TIME.",
+        "YOU KNOW WHAT TO DO. I WILL KEEP THE CAMP WARM.",
+    ]
+}
+
+/// What Maren says when spoken to, by how many relics are home.
+pub fn keeper_lines(found: u64) -> Vec<str> {
+    match found {
+        0 => ["LISTEN FOR THE STONES. THEY POINT TO THE NEAREST RELIC.", "REST HERE WHEN YOU ARE HURT. HUSKS DO NOT COME NEAR THE GATE."],
+        1 => ["ONE ALREADY! LOOK, A RUNE ON THE GATE IS LIT.", "NO TWO GUARDIANS FIGHT ALIKE. WATCH FIRST. YOUR LIGHT PUTS OUT THEIR SPARKS.", "YOUR LANTERN NEEDS A MOMENT BETWEEN FLASHES. DO NOT WASTE IT."],
+        2 => ["TWO. THE WIND CHANGED THIS MORNING. DID YOU FEEL IT?"],
+        3 => ["THREE. MY BROTHER USED TO WALK THESE PATHS. HE HAD A LANTERN LIKE YOURS."],
+        4 => ["ONLY ONE LEFT. I HAVE STARTED PACKING. SILLY, IS IT NOT?"],
+        _ => ["ALL FIVE. STEP ONTO THE GATE WHEN YOU ARE READY."],
+    }
+}
+
+pub fn fallen() -> Vec<str> {
+    ["EASY. YOU ARE BACK AT CAMP, AND YOUR RELICS ARE SAFE.", "THE HUSKS ONLY WANT THE LIGHT. SHOW IT TO THEM AND THEY WILL REST."]
+}
+
+/// The voice in the stones, in the order it is heard, whichever stone comes first.
+pub fn voice(chapter: u64, heard: u64) -> Option<str> {
+    let first: [str; 6] = [
+        "CAN YOU HEAR ME? I LEFT MY VOICE IN THE STONES, SO THAT SOMEONE WOULD KNOW.",
+        "MY NAME IS OREN. I WAS THE WANDERER BEFORE YOU. I CARRIED THE RELICS FOR YEARS.",
+        "NOBODY STOLE THEM. I HID THEM MYSELF. PLEASE DO NOT TELL MAREN.",
+        "THE GATE TURNS THE YEAR, BUT IT KEEPS A LITTLE OF WHOEVER OPENS IT.",
+        "FIRST I FORGOT MY STREET. THEN MY MOTHER'S FACE. SO I STOPPED THE YEAR.",
+        "BUT THE DAYS THAT NEVER ENDED GOT UP AND WALKED. THOSE ARE THE HUSKS. I AM SORRY.",
+    ]
+    let second: [str; 6] = [
+        "YOU OPENED IT. I FELT THE YEAR MOVE. WHAT DID IT TAKE FROM YOU?",
+        "I AM WALKING AHEAD OF YOU, ONE SEASON AT A TIME. I KEEP FORGETTING WHY.",
+        "THERE IS A NAME CUT INTO MY LANTERN. IT SAYS MAREN. I DO NOT KNOW WHO THAT IS.",
+        "IF YOU MEET HER, TELL HER THE LANTERN STILL WORKS.",
+        "THE HUSKS DO NOT HATE YOU. THEY FOLLOW THE LIGHT BECAUSE THEY REMEMBER MORNING.",
+        "TWO COULD SHARE THE WEIGHT OF THE GATE. I NEVER ASKED ANYONE. ASK SOMEONE.",
+    ]
+    if heard >= 6 { return .None }
+    match chapter { 0 => .Some(first[heard].clone()), 1 => .Some(second[heard].clone()), _ => .None }
+}
+
+/// Said at the gate, before it opens. What Maren learns depends on how much of the voice was heard.
+pub fn homecoming(chapter: u64, heard: u64, season: Season) -> Vec<str> {
+    let name = season_name(season)
+    let told = heard >= 3
+    if chapter == 0 && told {
+        return [
+            "ALL FIVE. LISTEN, THE GATE IS WAKING.",
+            "YOU HAVE GONE QUIET. THE STONES SAID SOMETHING, DID THEY NOT? TELL ME WHEN YOU CAN.",
+            "THE $name CAN END NOW. COME, THE NEXT SEASON IS STILL ASLEEP.",
+        ]
+    }
+    if chapter == 1 && told {
+        return [
+            "OREN? YOU HEARD OREN? HE IS MY BROTHER. I CUT MY NAME INTO THAT LANTERN.",
+            "SO THAT IS WHAT THE GATE TAKES. THEN WE OPEN IT TOGETHER THIS TIME. GIVE ME YOUR HAND.",
+            "HE IS SOMEWHERE AHEAD OF US. LET US GO AND FIND HIM.",
+        ]
+    }
+    ["ALL FIVE. LISTEN, THE GATE IS WAKING.", "THE $name CAN END NOW. COME, THE NEXT SEASON IS STILL ASLEEP."]
+}
+
+/// Breaks `text` at spaces into lines of at most `width` letters.
+pub fn wrap(text: str, width: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for word in text.split(" ") {
+        if line.len() > 0 && line.len() + 1 + word.len() > width {
+            lines.push(line.clone())
+            line = ""
+        }
+        if line.len() > 0 { line.push(" ") }
+        line.push(word)
+    }
+    if line.len() > 0 { lines.push(line.clone()) }
+    lines
+}

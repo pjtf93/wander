@@ -1,0 +1,120 @@
+/// Husks, hearts and the lantern. Falling is gentle: camp, full hearts, nothing lost.
+namespace wander
+
+pub const MAX_HEARTS: u64 = 3
+const HUSKS: u64 = 14
+/// Husks keep this many tiles away from camp.
+const CAMP_PEACE: i64 = 8
+const NOTICE: i64 = 76 * 16
+const FORGET: i64 = 128 * 16
+pub const FLARE_REACH: i64 = 46
+pub const FLARE_TICKS: u64 = 16
+pub const FLARE_REST: u64 = 90
+const NAP: u64 = 480
+const UNHURT: u64 = 110
+
+@derive(Copy)
+pub struct Husk {
+    pub x: i64
+    pub y: i64
+    pub dx: i64 = 0
+    pub dy: i64 = 0
+    pub asleep: u64 = 0
+    pub chasing: bool = false
+}
+
+pub fn place_husks(w: World, open: Vec<bool>) -> Vec<Husk> {
+    let husks: Vec<Husk> = []
+    let spots: Vec<Spot> = []
+    for i in 0i64..1200 {
+        let h = hash(i, 11, w.seed + 500)
+        let s = Spot { x: (h % 128).to_i64(), y: ((h >> 24) % 128).to_i64() }
+        if husks.len() >= HUSKS || !open[at(s.x, s.y)] || distance2(s, w.spawn) < 14 * 14 { continue }
+        let alone = true
+        for o in spots { if distance2(o, s) < 100 { alone = false } }
+        // Shrines have their own keepers.
+        for r in w.relics { if distance2(r, s) < 81 { alone = false } }
+        if !alone { continue }
+        let (x, y) = center(s)
+        husks.push(Husk { x, y })
+        spots.push(s)
+    }
+    husks
+}
+
+priv fn sign(n: i64) -> i64 { if n > 24 { 1 } else if n < -24 { -1 } else { 0 } }
+
+priv fn peaceful(w: World, x: i64, y: i64) -> bool {
+    distance2(Spot { x: x / (TILE * SUB), y: y / (TILE * SUB) }, w.spawn) <= CAMP_PEACE * CAMP_PEACE
+}
+
+pub fn Game.step_husks(mut g: Game) {
+    if g.flare_wait > 0 { g.flare_wait -= 1 }
+    if g.safe > 0 { g.safe -= 1 }
+    let lit = g.flaring()
+    let hidden = peaceful(g.world, g.x, g.y)
+    for i in 0..g.husks.len() {
+        let h = g.husks[i]
+        let ax = g.x - h.x
+        let ay = g.y - h.y
+        let d2 = ax * ax + ay * ay
+        let reach = FLARE_REACH * SUB
+        if lit && d2 < reach * reach { h.asleep = NAP; h.chasing = false }
+        if h.asleep > 0 {
+            h.asleep -= 1
+            g.husks[i] = h
+            continue
+        }
+        let range = if h.chasing { FORGET } else { NOTICE }
+        h.chasing = !hidden && d2 < range * range
+        if h.chasing {
+            // Slower than a walking hero, so running away always works.
+            let speed: i64 = if sign(ax) != 0 && sign(ay) != 0 { 9 } else { 13 }
+            h.dx = sign(ax) * speed
+            h.dy = sign(ay) * speed
+        } else if (g.ticks + i * 53) % 120 == 0 {
+            let r = hash(i.to_i64(), (g.ticks / 120).to_i64() % 4096, g.world.seed + 600)
+            h.dx = ((r >> 8) % 3).to_i64() * 5 - 5
+            h.dy = ((r >> 16) % 3).to_i64() * 5 - 5
+        }
+        if fits(g.world, h.x + h.dx, h.y) && !peaceful(g.world, h.x + h.dx, h.y) { h.x += h.dx }
+        if fits(g.world, h.x, h.y + h.dy) && !peaceful(g.world, h.x, h.y + h.dy) { h.y += h.dy }
+        g.husks[i] = h
+        if g.safe == 0 && ax * ax < 144 * 144 && ay * ay < 128 * 128 { g.hurt(ax, ay) }
+        if g.mode != .Play { return }
+    }
+    // The camp mends a heart each second.
+    if g.hearts < MAX_HEARTS && g.ticks % 60 == 0 && distance2(g.tile(), g.world.spawn) <= 8 { g.hearts += 1 }
+}
+
+/// Takes a heart and shoves the hero along (ax, ay), away from the husk.
+pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
+    g.safe = UNHURT
+    if g.hearts > 1 {
+        g.hearts -= 1
+        for _ in 0..10 {
+            let px = g.x + sign(ax) * 20
+            let py = g.y + sign(ay) * 20
+            if fits(g.world, px, g.y) { g.x = px }
+            if fits(g.world, g.x, py) { g.y = py }
+        }
+        g.reveal()
+        return
+    }
+    let (x, y) = center(g.world.spawn)
+    g.x = x
+    g.y = y
+    g.facing = .Down
+    g.hearts = MAX_HEARTS
+    g.guardian = .None
+    g.motes = []
+    g.lean_x = 0
+    g.lean_y = 0
+    g.save_due = true
+    g.open_talk(.Maren, fallen(), .Play)
+}
+
+/// Raises the lantern, unless it is still resting from the last time.
+pub fn Game.flare(mut g: Game) { if g.flare_wait == 0 { g.flare_wait = FLARE_REST } }
+
+pub fn Game.flaring(g: Game) -> bool { g.flare_wait > FLARE_REST - FLARE_TICKS }

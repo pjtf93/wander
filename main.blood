@@ -1,4 +1,4 @@
-/// The window, keyboard and 60 Hz loop. `wander [SEED]` plays;
+/// The window, keyboard and 60 Hz loop. `wander` plays and saves; `wander SEED` visits one island;
 /// `wander --shots DIR [SEED]` renders the main screens offscreen as PNGs and exits.
 namespace wander
 
@@ -10,7 +10,12 @@ const SLOT: u32 = 1
 @derive(Eq)
 pub enum Msg { Input(ui.InputEvent), Grab }
 
-pub struct App { pub game: Game, pub quit: bool = false }
+pub struct App {
+    pub game: Game
+    pub quit: bool = false
+    /// The island a new game starts on.
+    pub fresh: u64 = 1
+}
 
 priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
     match k {
@@ -25,6 +30,7 @@ priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
             's' | 'S' => { a.game.held.down = down }
             'a' | 'A' => { a.game.held.left = down }
             'd' | 'D' => { a.game.held.right = down }
+            'n' | 'N' => { if down && a.game.mode == .Title && a.game.returning { a.game = Game.new(a.fresh) } }
             'm' | 'M' => { if down { a.game.toggle_map() } }
             _ => {}
         },
@@ -83,11 +89,25 @@ priv fn paint(mut sh: ui.Window, g: Game, mut screen: Screen, mut pixels: Vec<u8
 
 priv fn blank_pixels() -> Vec<u8> { [0u8 for _ in 0..(VIEW_W * VIEW_H).to_u64() * SCALE * SCALE * 4] }
 
-priv fn play(seed: u64) -> u8 needs { ui.WindowHost, std.sys.Clock } {
+/// Saves if there is a home to save to. A failed save is reported once and never stops the game.
+priv fn keep(home: Option<str>, mut warned: bool, g: Game) needs { std.sys.Fs, std.sys.Stdio } {
+    let .Some(dir) = home else { return }
+    if !g.met || warned { return }
+    try { store_game(dir, g)? } catch {
+        std.sys.IoError { .. } => {
+            warned = true
+            std.sys.Stdio.eprintln("{\"level\":\"error\",\"message\":\"could not save the game\",\"data\":{\"dir\":\"$dir/.wander\"}}")
+        }
+    }
+}
+
+/// Plays `game`. With no `home`, nothing is saved.
+priv fn play(move game: Game, fresh: u64, home: Option<str>) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sh = ui.Window.open(WIN_W, WIN_H, "Wander", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: WIN_W, min_h_pt: WIN_H })
     if !sh.is_open() { return 2 }
     defer sh.close()
-    let app = App { game: Game.new(seed) }
+    let app = App { game: move game, fresh }
+    let warned = false
     let screen = Screen.new()
     let pixels = blank_pixels()
     if !paint(mut sh, app.game, mut screen, mut pixels) { return 3 }
@@ -113,12 +133,14 @@ priv fn play(seed: u64) -> u8 needs { ui.WindowHost, std.sys.Clock } {
             // After a stall, drop time instead of racing to catch up.
             owed = std.num.min(owed, FRAME_NS * 4)
             while owed >= FRAME_NS { app.game.step(); owed -= FRAME_NS }
+            if app.game.save_due { app.game.save_due = false; keep(home, mut warned, app.game) }
             let _ = paint(mut sh, app.game, mut screen, mut pixels)
             scene.invalidate()
         }
         let kind = scene.step(app, mut sh, text)
         if !(kind is ui.engine.FrameKind.Idle) { let _ = sh.present(mut scene, kind, true) }
     }
+    keep(home, mut warned, app.game)
     0
 }
 
@@ -136,6 +158,7 @@ priv fn Game.warp(mut g: Game, s: Spot) {
     g.x = x
     g.y = y
     g.reveal()
+    g.skip_talk()
     for _ in 0..3 { g.step() }
 }
 
@@ -148,17 +171,35 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
     let pixels = blank_pixels()
     let ok = shot(mut sh, app, mut screen, mut pixels, "$dir/title.png")
     app.game.confirm()
+    for _ in 0..200 { app.game.step() }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/maren.png") && ok
+    app.game.skip_talk()
     app.game.step()
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/camp.png") && ok
     for i in 0..app.game.world.stones.len() {
         let s = app.game.world.stones[i]
         app.game.warp(Spot { x: s.x, y: s.y + 1 })
+        for _ in 0..200 { app.game.step() }
         ok = shot(mut sh, app, mut screen, mut pixels, "$dir/stone$i.png") && ok
+        app.game.skip_talk()
+    }
+    for i in 0..3 {
+        // A few steps to the right of a husk: chased, then with the lantern raised.
+        let h = app.game.husks[i]
+        app.game.warp(Spot { x: h.x / (TILE * SUB) + 2, y: h.y / (TILE * SUB) })
+        ok = shot(mut sh, app, mut screen, mut pixels, "$dir/husk$i.png") && ok
+        app.game.flare()
+        for _ in 0..9 { app.game.step() }
+        ok = shot(mut sh, app, mut screen, mut pixels, "$dir/flare$i.png") && ok
     }
     for i in 0..app.game.world.relics.len() {
         let r = app.game.world.relics[i]
         app.game.warp(Spot { x: r.x, y: r.y + 2 })
+        for _ in 0..150 { app.game.step() }
         ok = shot(mut sh, app, mut screen, mut pixels, "$dir/shrine$i.png") && ok
+        app.game.calm[i] = true
+        app.game.guardian = .None
+        app.game.motes = []
         app.game.warp(r)
     }
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/last.png") && ok
@@ -169,16 +210,20 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
     app.game.toggle_map()
     let home = app.game.world.spawn
     app.game.warp(home)
+    app.game.skip_talk()
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/won.png") && ok
     if ok { 0 } else { 3 }
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     provide { ui.WindowHost } {
         if args.len() >= 2 && args[0] == "--shots" { return shots(args[1], if args.len() > 2 { std.num.parse_u64(args[2]) ?? 7 } else { 7 }) }
         let picked = std.sys.Clock.now() / 1000 % 100_000
-        let seed = if args.len() > 0 { std.num.parse_u64(args[0]) ?? picked } else { picked }
-        play(seed)
+        // A chosen island is a side trip: it never touches the saved game.
+        if args.len() > 0 { return play(Game.new(std.num.parse_u64(args[0]) ?? picked), picked, .None) }
+        let home = std.sys.Env.var("HOME")
+        let saved: Option<Game> = if home is .Some(dir) { load_game(dir) } else { .None }
+        if move saved is .Some(g) { play(move g, picked, home) } else { play(Game.new(picked), picked, home) }
     }
 }

@@ -62,6 +62,7 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
         .Cactus => s.sprite(wander.art.CACTUS, x, y - 2, false),
         .Boulder => s.sprite(wander.art.BOULDER, x, y + 4, false),
         .Pillar => s.sprite(wander.art.PILLAR, x, y - 5, false),
+        .Keeper => s.keeper(g, x, y),
         .Stone => s.sprite(wander.art.LORE, x, y - 1, false),
         .Flower => s.sprite(wander.art.FLOWER, x + 3, y + 4, h % 2 == 0),
         .Reed => {
@@ -69,6 +70,92 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
             let lean: i64 = if wind == 1 { 1 } else { 0 }
             s.sprite(wander.art.REED_ROOTS, x + 2, y + 10, false)
             s.sprite(wander.art.REED_TOPS, x + 2 + lean, y + 5, false)
+        }
+    }
+}
+
+/// Maren, with a mark over her head while she has news.
+priv fn Screen.keeper(mut s: Screen, g: Game, x: i64, y: i64) {
+    s.shadow(x + 9, y + 14, 8, 2)
+    let breath: i64 = if (g.ticks / 40) % 2 == 0 { 0 } else { 1 }
+    s.sprite(wander.art.MAREN[9..18], x, y + 6, false)
+    s.sprite(wander.art.MAREN[0..9], x, y - 3 + breath, false)
+    if g.news && g.mode == .Play {
+        let hop: i64 = if (g.ticks / 20) % 2 == 0 { 0 } else { 1 }
+        s.fill(x + 6, y - 16 - hop, 4, 11, wander.art.INK)
+        s.fill(x + 7, y - 15 - hop, 2, 5, wander.art.GOLD)
+        s.fill(x + 7, y - 8 - hop, 2, 2, wander.art.GOLD)
+    }
+}
+
+/// A husk with its feet at (x, y). It wears the colours of a season that is not this one.
+pub fn Screen.husk(mut s: Screen, h: Husk, season: Season, x: i64, y: i64, ticks: u64) {
+    let ramp = if season == .Autumn { wander.art.LEAVES } else { wander.art.AUTUMN_LEAVES }
+    if h.asleep > 0 {
+        // It stirs just before it wakes.
+        let stir: i64 = if h.asleep < 70 && (h.asleep / 6) % 2 == 0 { 1 } else { 0 }
+        s.leafy(wander.art.HUSK_PILE, x - 7 + stir, y - 5, false, ramp)
+        return
+    }
+    s.shadow(x, y + 1, 7, 2)
+    let pace: u64 = if h.chasing { 8 } else { 18 }
+    let bob = ((ticks / pace) % 2).to_i64()
+    s.leafy(wander.art.HUSK, x - 8, y - 15 - bob, h.dx < 0, ramp)
+}
+
+/// The awake guardian: mask, mood and how calm it is.
+pub fn Screen.guardian(mut s: Screen, b: Guardian, x: i64, y: i64, ticks: u64) {
+    // The moon guardian fades out just before it moves.
+    let beat = b.age % 40
+    if b.which == 1 && b.mood == .Attack && (beat > 34 || beat < 5) && ticks % 2 == 0 { return }
+    if b.mood == .Waking && b.age < WAKING && (b.age / 4) % 2 == 0 { return }
+    let ramp = wander.art.GUARDIAN_RAMPS[b.which % 5]
+    let tired = b.mood is .Tired | .Reeling
+    let shake: i64 = if b.mood == .Reeling && ticks % 4 < 2 { 2 } else if b.mood == .Ready && b.age > 20 && ticks % 4 < 2 { 1 } else { 0 }
+    let float: i64 = if tired { 0 } else { 5 + wave(ticks * 3) / 32 }
+    let left = x - 12 + shake
+    let top = y - 21 - float
+    s.shadow(x, y + 1, 10, 3)
+    s.leafy(wander.art.GUARDIAN, left, top, false, ramp)
+    if tired {
+        // Eyes shut: this is the moment for the lantern.
+        s.fill(left + 7, top + 9, 2, 1, ramp + 5)
+        s.fill(left + 15, top + 9, 2, 1, ramp + 5)
+        s.fill(left + 7, top + 10, 2, 1, ramp)
+        s.fill(left + 15, top + 10, 2, 1, ramp)
+    } else if b.mood == .Ready {
+        s.fill(left + 7, top + 9, 2, 2, wander.art.RED)
+        s.fill(left + 15, top + 9, 2, 2, wander.art.RED)
+    }
+    if b.mood == .Tired {
+        // Sleepy motes rise, and the time left shrinks under them.
+        let rise = ((ticks / 5) % 8).to_i64()
+        s.dot(x + 7, top - rise, wander.art.WHITE)
+        s.dot(x + 10, top - 4 - (rise + 4) % 8, wander.art.WHITE)
+        let span = ((TIRED - std.num.min(b.age, TIRED)) * 20 / TIRED).to_i64()
+        s.fill(x - 11, y + 5, 22, 4, wander.art.INK)
+        s.fill(x - 10, y + 6, span, 2, wander.art.GOLD)
+    }
+    for i in 0..CALMING {
+        let px = x - 8 + i.to_i64() * 6
+        s.fill(px, top - 7, 5, 5, wander.art.INK)
+        s.fill(px + 1, top - 6, 3, 3, if i < b.calmed { wander.art.SPARK } else { wander.art.SLATE })
+    }
+}
+
+/// The lantern's flash: a ring of light rushing outwards.
+pub fn Screen.flash(mut s: Screen, x: i64, y: i64, age: u64) {
+    let r = 8 + age.to_i64() * (FLARE_REACH - 8) / FLARE_TICKS.to_i64()
+    for dy in -r..(r + 1) {
+        for dx in -r..(r + 1) {
+            let d = dx * dx + dy * dy
+            if d > r * r { continue }
+            let rim = d > (r - 3) * (r - 3)
+            if rim && (dx + dy) % 2 == 0 {
+                s.dot(x + dx, y + dy, wander.art.SPARK)
+            } else if !rim && d > (r - 9) * (r - 9) && dx % 3 == 0 && dy % 3 == 0 {
+                s.dot(x + dx, y + dy, wander.art.GOLD)
+            }
         }
     }
 }
@@ -124,6 +211,9 @@ priv fn Screen.part(mut s: Screen, rows: [str], x: i64, y: i64, off: i64, left: 
 }
 
 pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
+    // Blink while recovering from a husk.
+    if g.safe > 0 && g.mode == .Play && (g.safe / 5) % 2 == 0 { return }
+    let raised: i64 = if g.flaring() { 5 } else { 0 }
     // Four beats: one foot, passing, the other foot, passing. The body rises as the feet pass.
     let beat = (g.ticks / 7) % 4
     let passing = g.walking && beat % 2 == 1
@@ -144,6 +234,7 @@ pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
         s.part(wander.art.HERO_SIDE, x, y, 0, left)
         let swing: i64 = if !g.walking || passing { 6 } else if beat == 0 { 8 } else { 4 }
         s.part(wander.art.HAND, x, y + 12, swing, left)
+        s.part(wander.art.LANTERN, x, y + 11 - raised, swing + 3, left)
         return
     }
     if passing {
@@ -163,4 +254,5 @@ pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
     if g.walking && !passing {
         if beat == 0 { s.part(wander.art.RAISED_ARMS[1], x, y + 12, 12, false) } else { s.part(wander.art.RAISED_ARMS[0], x, y + 12, 1, false) }
     }
+    if g.facing == .Down { s.part(wander.art.LANTERN, x, y + 11 - raised, 12, false) }
 }

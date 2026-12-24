@@ -1,0 +1,138 @@
+namespace wander.story_tests
+
+priv fn started(seed: u64) -> wander.Game {
+    let g = wander.Game.new(seed)
+    g.confirm()
+    g.skip_talk()
+    g
+}
+
+priv fn fits_box(pages: Vec<str>) {
+    for p in pages {
+        let lines = wander.wrap(p, wander.PAGE_WIDTH)
+        assert lines.len() <= 3
+        for l in lines { assert l.len() <= wander.PAGE_WIDTH }
+        for i in 0..p.len() { assert p.byte(i) >= ' ' && p.byte(i) <= 'Z' }
+    }
+}
+
+test "every line of the story fits its box and the font" {
+    for chapter in 0u64..4 {
+        fits_box(wander.intro(chapter, .Summer))
+        fits_box(wander.intro(chapter, .Autumn))
+        fits_box(wander.homecoming(chapter, 6, .Autumn))
+        fits_box(wander.homecoming(chapter, 0, .Summer))
+        for n in 0u64..8 { if wander.voice(chapter, n) is .Some(v) { fits_box([v.clone()]) } }
+    }
+    for n in 0u64..6 { fits_box(wander.keeper_lines(n)) }
+    fits_box(wander.fallen())
+}
+
+test "islands have enough stones to tell the whole story" {
+    for seed in 1u64..25 { assert wander.World.generate(seed).stones.len() >= 6 }
+}
+
+/// Puts one husk `dx` pixels to the right of a hero standing far from camp.
+priv fn cornered(dx: i64) -> wander.Game {
+    let g = started(7)
+    let (x, y) = wander.center(g.world.relics[0])
+    g.found[0] = true
+    g.x = x
+    g.y = y
+    g.foxes = []
+    g.husks = [wander.Husk { x: x + dx * wander.SUB, y }]
+    g
+}
+
+test "a husk hurts once, then gives time to get away" {
+    let g = cornered(5)
+    g.step()
+    assert g.hearts == 2
+    for _ in 0..60 { g.step() }
+    assert g.hearts == 2
+}
+
+test "the lantern puts husks to sleep and needs a rest" {
+    let g = cornered(30)
+    g.confirm()
+    g.step()
+    assert g.husks[0].asleep > 0
+    assert g.flare_wait > 0
+    let before = g.flare_wait
+    g.confirm()
+    assert g.flare_wait == before
+    for _ in 0..200 { g.step() }
+    assert g.hearts == 3
+}
+
+test "falling is gentle" {
+    let g = cornered(5)
+    g.hearts = 1
+    g.step()
+    assert g.mode == .Talk
+    g.skip_talk()
+    assert g.mode == .Play
+    assert g.tile() == g.world.spawn
+    assert g.hearts == 3
+    assert g.found_count() == 1
+}
+
+test "husks leave the camp alone" {
+    for seed in 1u64..6 {
+        let g = started(seed)
+        assert g.husks.len() >= 8
+        for _ in 0..4000 { g.step() }
+        assert g.hearts == 3
+        assert g.mode == .Play
+    }
+}
+
+test "a saved game comes back the same" {
+    let g = cornered(200)
+    g.heard[2] = true
+    g.chapter = 1
+    g.hearts = 2
+    g.reveal()
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert b.world.seed == 7 && b.chapter == 1 && b.hearts == 2 && b.met
+    assert b.x == g.x && b.y == g.y
+    assert b.seen == g.seen && b.found == g.found && b.heard == g.heard
+    b.confirm()
+    assert b.mode == .Play
+}
+
+test "a damaged save is ignored" {
+    assert wander.Game.from_save("") is .None
+    assert wander.Game.from_save("{}") is .None
+    let text = started(7).to_save()
+    assert wander.Game.from_save(text[0..text.len() - 40]) is .None
+    assert wander.Game.from_save(text.replace("\"version\":1", "\"version\":9")) is .None
+}
+
+test "saves go through the file system" {
+    provide { std.sys.MemFs } {
+        assert wander.load_game("/home") is .None
+        let g = started(9)
+        let ok = try { wander.store_game("/home", g)?; true } catch { std.sys.IoError { .. } => false }
+        assert ok
+        let .Some(b) = wander.load_game("/home") else { assert false; return }
+        assert b.world.seed == 9
+    }
+}
+
+test "saves reach the real disk and replace the old one" {
+    provide { std.sys.Host } {
+        let ok = try {
+            let dir = std.r#test.TempDir.with_prefix("wander")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let path = dir.path()
+            let g = started(9)
+            wander.store_game(path, g)?
+            g.hearts = 1
+            wander.store_game(path, g)?
+            let back = wander.load_game(path)
+            if move back is .Some(b) { b.hearts == 1 && b.returning } else { false }
+        } catch { std.sys.IoError { .. } => false }
+        assert ok
+    }
+}

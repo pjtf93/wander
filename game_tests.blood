@@ -22,7 +22,8 @@ priv fn walk_to(mut g: wander.Game, goal: wander.Spot) -> bool {
         }
     }
     let budget: u64 = 60_000
-    while g.tile() != goal && g.mode == .Play && budget > 0 {
+    while g.tile() != goal && g.mode != .Won && budget > 0 {
+        g.skip_talk()
         let t = g.tile()
         let next = t
         for i in 0..4 {
@@ -47,20 +48,38 @@ priv fn walk_to(mut g: wander.Game, goal: wander.Spot) -> bool {
     g.tile() == goal
 }
 
+/// Stands on the shrine and raises the lantern whenever the guardian tires, however often it falls.
+priv fn win_relic(mut g: wander.Game, i: u64) -> bool {
+    let shrine = g.world.relics[i]
+    for _ in 0..80 {
+        let _ = walk_to(mut g, shrine)
+        let patience: u64 = 4000
+        while !g.found[i] && g.tile() == shrine && patience > 0 {
+            if g.guardian is .Some(b) { if b.mood == .Tired { g.flare() } }
+            g.step()
+            g.skip_talk()
+            patience -= 1
+        }
+        if g.found[i] { return true }
+    }
+    false
+}
+
 test "the whole game can be won on foot" {
     for seed in 1u64..5 {
         let g = wander.Game.new(seed)
         g.confirm()
+        g.skip_talk()
         let relics = g.world.relics.clone()
         for i in 0..relics.len() {
-            assert walk_to(mut g, relics[i])
-            g.step()
-            assert g.found[i]
+            assert win_relic(mut g, i)
         }
         assert g.mode == .Play
         let home = g.world.spawn
         // Reaching the edge of camp is enough to win.
         let _ = walk_to(mut g, home)
+        g.step()
+        g.skip_talk()
         assert g.mode == .Won
     }
 }
@@ -69,6 +88,7 @@ test "walls stop the hero and fog lifts" {
     let g = wander.Game.new(3)
     let before = g.explored()
     g.confirm()
+    g.skip_talk()
     g.held = wander.Held { left: true }
     for _ in 0..6000 {
         g.step()
@@ -81,6 +101,7 @@ test "walls stop the hero and fog lifts" {
 test "the map pauses play" {
     let g = wander.Game.new(3)
     g.confirm()
+    g.skip_talk()
     g.toggle_map()
     g.held = wander.Held { left: true, down: true }
     let x = g.x
@@ -107,6 +128,9 @@ priv fn draw_all(seed: u64) {
     let s = wander.Screen.new()
     s.draw(g)
     g.confirm()
+    s.draw(g)
+    g.skip_talk()
+    g.flare()
     s.draw(g)
     g.toggle_map()
     s.draw(g)

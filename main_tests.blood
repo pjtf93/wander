@@ -16,7 +16,8 @@ test "key presses and releases reach the game" {
         let _ = scene.step(app, mut sh, ui.OutlineText { advance: 8.5 })
 
         press(mut sh, mut scene, mut app, ui.engine.EV_KEY, ' ')
-        assert app.game.mode == .Play
+        assert app.game.mode == .Talk
+        app.game.skip_talk()
         press(mut sh, mut scene, mut app, ui.engine.EV_KEY, 0xF703)
         press(mut sh, mut scene, mut app, ui.engine.EV_KEY, 'w')
         assert app.game.held.right && app.game.held.up

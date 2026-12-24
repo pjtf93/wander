@@ -2,7 +2,7 @@
 namespace wander.art
 
 /// The whole game is drawn with these colours. The index is what a screen pixel stores.
-pub const PALETTE: [u32; 64] = [
+pub const PALETTE: [u32; 76] = [
     0x14101f, 0x2b2440, 0x1f3a6e, 0x2f6fa8, 0x7cc6d6, 0x1e4d3a, 0x3a8049, 0x7bb553,
     0xe6c98a, 0xc79f5e, 0xd9824a, 0xa14b35, 0xf2f0e4, 0xb9d3dd, 0x7d7a8c, 0x4d4a63,
     0xf0b48a, 0xffd24a, 0xd8394b, 0x6b4230, 0x4fe0b5, 0xdda35f, 0x2c6640, 0x9d9aa8,
@@ -14,6 +14,9 @@ pub const PALETTE: [u32; 64] = [
     0xf0885a, 0xd9543a, 0xb5383a, 0x862c3c, 0x5c2440, 0x3a1c36,
     0xffc765, 0xf2973c, 0xd06d2c, 0x9c4a30, 0x6b3238, 0x40213a,
     0xfff09a, 0xf7cf4a, 0xd9a032, 0xa87330, 0x744c38, 0x432f3e,
+    // Moonlight and tide, for guardians.
+    0xe8ecff, 0xb9c0ea, 0x8a8fd6, 0x5c60b0, 0x3f3c7c, 0x221c3e,
+    0xc8fff0, 0x7cdcd6, 0x3fa9bd, 0x2f6fa8, 0x274a86, 0x1b2350,
 ]
 
 pub const INK: u8 = 0
@@ -46,6 +49,8 @@ pub const LITTER: u8 = 44
 pub const LITTER_SHADE: u8 = 45
 /// First of three autumn leaf ramps, six colours each, in the order of `LEAVES`.
 pub const AUTUMN_LEAVES: u8 = 46
+/// Each guardian's own ramp, in the order of the relics: gold, moonlight, leaf, tide, red.
+pub const GUARDIAN_RAMPS: [u8; 5] = [58, 64, 24, 70, 46]
 pub const CLEAR: u8 = 255
 
 /// The palette index a sprite letter stands for.
@@ -522,6 +527,123 @@ pub const RELIC_SPRITES: [[str; 11]; 5] = [
         ".QPyVVyPQ..",
         "..QQQQQQ...",
     ],
+]
+
+pub const HUSK: [str; 17] = [
+    "......FFFF......",
+    "....FFBBCCFF....",
+    "...FBBBCCCDDF...",
+    "..FBBCCCCCDDEF..",
+    "..FBCNNNNNNDEF..",
+    "..FCNNNNNNNNEF..",
+    "..FCNhNNNhNNEF..",
+    "..FCNpNNNpNNEF..",
+    "..FCCNNNNNNDEF..",
+    ".FBCCCNNNNDDDEF.",
+    ".FBCCCCDDDDDDEF.",
+    "FBCCCDCCDDDEDDEF",
+    "FCCFDCCDDDEEFDEF",
+    ".FF.FCCDDDEEF.F.",
+    "....FCDDEDEEF...",
+    "....FCDFDDFEF...",
+    ".....FF.FF.FF...",
+]
+
+pub const HUSK_PILE: [str; 7] = [
+    "......FF......",
+    "...FFFCCFF....",
+    "..FBBCCDDDF...",
+    ".FBCCNNNDDEF..",
+    ".FCCDNNNDEEEF.",
+    "FBCDDDDDDEEDEF",
+    ".FFFFFFFFFFFF.",
+]
+
+pub const MAREN: [str; 18] = [
+    "......NNNN......",
+    "....NNhhhiNN....",
+    "...NhhhhhhiiN...",
+    "...NhhhhhhiiN...",
+    "..NhhNNNNNNiiN..",
+    "..NhNeeeeeSNiN..",
+    "..NhNeNeeNSNiN..",
+    "..NiNeeeeeSNiN..",
+    "...NNeeSSeSNN...",
+    "..NyyNNNNNNWWN..",
+    ".NyyyyyyyWWWWIN.",
+    ".NyyyyWyyyWWWIN.",
+    ".NyWyyyWyyWWIIN.",
+    "..NNQyyyyWWQNN..",
+    "...NPQQQQQQMN...",
+    "...NPQQQQQQMN...",
+    "..NPQQQQQQQQMN..",
+    "..NNNNNNNNNNNN..",
+]
+
+pub const LANTERN: [str; 7] = [
+    ".NNN.",
+    "N...N",
+    "NNNNN",
+    "NyVyN",
+    "NVhVN",
+    "NyVyN",
+    "NNNNN",
+]
+
+pub const HEART: [str; 7] = [
+    ".NN.NN.",
+    "NPPNPQN",
+    "NPhPPQN",
+    "NPPPQQN",
+    ".NPQQN.",
+    "..NQN..",
+    "...N...",
+]
+
+pub const HEART_EMPTY: [str; 7] = [
+    ".NN.NN.",
+    "NMMNMMN",
+    "NMMMMMN",
+    "NMMMMMN",
+    ".NMMMN.",
+    "..NMN..",
+    "...N...",
+]
+
+pub const GUARDIAN: [str; 24] = [
+    "..F..................F..",
+    ".FBF...F........F...FCF.",
+    ".FBF..FBF......FCF..FCF.",
+    "..FAFFBF........FCFFCF..",
+    "...FBBF.FFFFFFFF.FCCF...",
+    "....FAFFBBAACCCCFFCF....",
+    ".....FBBBCCCDDDCCCF.....",
+    "....FBBCCCCCDDDDDCCF....",
+    "....FBCNNNCCDDNNNDCF....",
+    "....FBNhhNCCDDNhhNCF....",
+    "....FANhhNCCDDNhhNCF....",
+    "....FACNNNCBCDNNNDCF....",
+    "....FCCCCCBBCCDDDDDF....",
+    "...FFDCCCCNBCNDDDDEFF...",
+    "..FBBFDDCCCNNDDDEEFCCF..",
+    ".FBBCCFFDDDDEEEEFFDDCCF.",
+    ".FBCCCCCFFFFFFFFDDDDDCF.",
+    "FBBCCDCCCCDDEEDDDDEDDCCF",
+    "FBCCDDCCCDDDEEEDDDEEDDCF",
+    "FACDFDCCDDCCDDEEDDEFEDCF",
+    ".FDF.FCCDDCCDDEEDDF.FEF.",
+    "..F..FCDDFCCDDFEEDF..F..",
+    ".....FCDF.FCDF.FEDF.....",
+    "......FF...FF...FF......",
+]
+
+pub const MOTE: [str; 6] = [
+    "..FF..",
+    ".FAAF.",
+    "FAABBF",
+    "FABBCF",
+    ".FBCF.",
+    "..FF..",
 ]
 
 /// 5 by 7 glyphs, one byte per column with the top pixel in bit 0: space to `Z`.

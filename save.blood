@@ -1,0 +1,93 @@
+/// The save file: one JSON object. The island itself is rebuilt from its seed.
+namespace wander
+
+const VERSION: u64 = 1
+
+@derive(std.Json)
+pub struct Save {
+    pub version: u64
+    pub seed: u64
+    pub chapter: u64
+    pub x: i64
+    pub y: i64
+    pub hearts: u64
+    pub play_ticks: u64
+    pub met: bool
+    pub found: Vec<bool>
+    pub heard: Vec<bool>
+    /// Seen tiles, four to a letter from `a` to `p`.
+    pub seen: str
+}
+
+pub fn Game.to_save(g: Game) -> str {
+    let seen = std.bytes.Bytes.with_capacity(g.seen.len() / 4)
+    for i in 0..g.seen.len() / 4 {
+        let n: u8 = 0
+        for b in 0..4 { if g.seen[i * 4 + b] { n = n * 2 + 1 } else { n = n * 2 } }
+        seen.push_byte('a' + n)
+    }
+    std.json.encode(Save {
+        version: VERSION
+        seed: g.world.seed
+        chapter: g.chapter
+        x: g.x
+        y: g.y
+        hearts: g.hearts
+        play_ticks: g.play_ticks
+        met: g.met
+        found: g.found.clone()
+        heard: g.heard.clone()
+        seen: seen.to_str() ?? ""
+    })
+}
+
+/// Rebuilds a game, or `.None` when `text` is damaged or from another version.
+pub fn Game.from_save(text: str) -> Option<Game> {
+    let read: Option<Save> = try { .Some(std.json.decode<Save>(text)?) } catch { std.json.Bad { .. } => .None }
+    let .Some(s) = read else { return .None }
+    if s.version != VERSION || s.seed > 1_000_000_000 { return .None }
+    let g = Game.new(s.seed)
+    if s.found.len() != g.found.len() || s.heard.len() != g.heard.len() || s.seen.len() * 4 != g.seen.len() { return .None }
+    for i in 0..s.seen.len() {
+        let c = s.seen.byte(i)
+        if c < 'a' || c > 'p' { return .None }
+        let n = (c - 'a').to_u64()
+        for b in 0..4 { g.seen[i * 4 + b] = (n >> (3 - b)) & 1 == 1 }
+    }
+    let limit = SIZE * TILE * SUB
+    if s.x > 0 && s.y > 0 && s.x < limit && s.y < limit && fits(g.world, s.x, s.y) {
+        g.x = s.x
+        g.y = s.y
+    }
+    g.found = s.found.clone()
+    g.heard = s.heard.clone()
+    g.chapter = s.chapter
+    g.met = s.met
+    g.play_ticks = s.play_ticks
+    g.hearts = std.num.clamp(s.hearts, 1, MAX_HEARTS)
+    g.returning = true
+    g.reveal()
+    .Some(move g)
+}
+
+pub fn save_dir(home: str) -> str { std.path.join(home, ".wander") }
+
+pub fn load_game(home: str) -> Option<Game> needs { std.sys.Fs } {
+    let path = std.path.join(save_dir(home), "save.json")
+    try {
+        if !std.sys.Fs.exists(path)? { return .None }
+        Game.from_save(std.sys.Fs.read_text(path)?)
+    } catch {
+        std.sys.IoError { .. } => .None,
+        std.Malformed { .. } => .None,
+    }
+}
+
+/// Writes beside the old save and then swaps, so a crash cannot leave half a file.
+pub fn store_game(home: str, g: Game) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = save_dir(home)
+    let path = std.path.join(dir, "save.json")
+    std.sys.Fs.make_dir_all(dir)?
+    std.sys.write_text("$path.new", g.to_save())?
+    std.sys.Fs.rename("$path.new", path)?
+}
