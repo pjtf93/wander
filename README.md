@@ -40,3 +40,13 @@ has every line of dialogue, `save.blood` reads and writes the save file, `render
 `seasons.blood`, `daylight.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
 existing folder. `synth.blood` turns arithmetic into sound, `tunes.blood` holds the music and
 effects, and `speaker.blood` plays them through OpenAL. Tests: `blood test`.
+
+## Mac app
+
+    ./macos/make-app.sh
+
+This makes `dist/Wander.app` and `dist/Wander-mac.zip`, which run without Blood installed. They need a Mac
+with Apple silicon and macOS 15 or later.
+
+The app is not signed with an Apple developer account, so macOS blocks it the first time. Try to open it
+once, then go to System Settings, Privacy & Security, and choose Open Anyway.
