@@ -178,6 +178,8 @@ priv fn Game.trade_places(mut g: Game) {
     g.lean_y = 0
     g.guardian = .None
     g.motes = []
+    g.drops = []
+    g.puffs = []
 }
 
 pub fn Game.descend(mut g: Game) {

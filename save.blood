@@ -34,6 +34,11 @@ pub struct Save {
     pub emptied: bool = false
     pub deep: u64 = 0
     pub cave_seen: str = ""
+    pub weapon: u64 = 0
+    pub sling: bool = false
+    pub hammer: bool = false
+    pub freed: u64 = 0
+    pub told_shield: bool = false
 }
 
 /// Four tiles to a letter.
@@ -89,6 +94,11 @@ pub fn Game.to_save(g: Game) -> str {
         lit: g.cave.lit.clone()
         emptied: g.cave.emptied
         deep: g.deep
+        weapon: g.weapon
+        sling: g.sling
+        hammer: g.hammer
+        freed: g.freed
+        told_shield: g.told_shield
         cave_seen: if g.below { pack(g.seen) } else { pack(g.cave.seen) }
     })
 }
@@ -127,6 +137,12 @@ pub fn Game.from_save(text: str) -> Option<Game> {
     g.found = s.found.clone()
     g.heard = s.heard.clone()
     g.chapter = s.chapter
+    g.sling = s.sling
+    g.hammer = s.hammer
+    g.weapon = if s.weapon < 3 && g.has_weapon(s.weapon) { s.weapon } else { STAFF }
+    g.freed = s.freed
+    g.told_shield = s.told_shield
+    g.muster()
     g.met = s.met
     g.play_ticks = s.play_ticks
     g.hearts = std.num.clamp(s.hearts, 1, g.max_hearts)

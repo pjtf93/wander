@@ -825,6 +825,140 @@ pub const MUSHROOM: [str; 7] = [
     "...NNN.hN.",
 ]
 
+pub const STAG: [str; 15] = [
+    "............F...F...",
+    "..........F.FF.FF...",
+    "..........FFBFFBF...",
+    "...........FBBCF....",
+    "..........FBBCCFF...",
+    "..........FBNhCCCF..",
+    "..FFFFFFFFBBNpCCCCF.",
+    ".FBBBBBBBBBBCCCFNNF.",
+    "FBBBCCCCCCCCCCDFFF..",
+    "FBCCCCDDCCCCDDF.....",
+    "FBCCDDDDDDCCDEF.....",
+    ".FCDDEEEEDDDEF......",
+    ".FCDFFFFFFDCEF......",
+    ".FCF.FDF.FCFFDF.....",
+    ".FDF.FEF.FDF.FEF....",
+]
+
+pub const MOURNER: [str; 18] = [
+    ".......FF.......",
+    "......FBCF......",
+    ".....FBBCDF.....",
+    "....FBBCCDDF....",
+    "....FBNNNNDF....",
+    "...FBNNNNNNEF...",
+    "...FBNhNNhNEF...",
+    "...FCNNNNNNEF...",
+    "...FCCNppNDEF...",
+    "..FFBCCNNDDEFF..",
+    ".FBFBCCCDDDEFCF.",
+    ".FCFBCCCDDDEFDF.",
+    "..FFCCCDDDEEFF..",
+    "...FCCDCDDEEF...",
+    "...FCDCDDEDEF...",
+    "....FDFCDFEF....",
+    ".....F.FDF.F....",
+    "........F.......",
+]
+
+pub const WARDEN: [str; 18] = [
+    "......FFFFFF......",
+    "....FFxxxxmmFF....",
+    "...FxxxxxmmmmtF...",
+    "...FxxxxxmmmmtF...",
+    "...FmNNNNNNNNtF...",
+    "...FmNpNNNNpNtF...",
+    "...FmmmNNNNtttF...",
+    "..FFFmmmNNtttFFF..",
+    ".FBBBFFFFFFFFDDDF.",
+    ".FBBCCCCCCDDDDDEF.",
+    "FBBCCCCCCCDDDDDEEF",
+    "FBCCFCCCCCDDDFDEEF",
+    "FBCCFCCCCDDDDFDDEF",
+    ".FFFFCCCCDDDEFFFF.",
+    "....FCCCDDDDEF....",
+    "....FCCDDFDDEF....",
+    "....FDDEFFDEEF....",
+    "....FFFF..FFFF....",
+]
+
+pub const SHIELD: [str; 10] = [
+    "NNNNNNNN",
+    "NhxxxmmN",
+    "NxxyWmmN",
+    "NxyyyWmN",
+    "NxxyWmmN",
+    "NxxmmmtN",
+    "NxxmmmtN",
+    "NxmmmttN",
+    ".NmmttN.",
+    "..NNNN..",
+]
+
+pub const HAMMER_HEAD: [str; 8] = [
+    ".NNNNNNNNNNNN.",
+    "NVyyyyyyyyWWWN",
+    "NyyyyyyyyyWWWN",
+    "NyyIIIIIIyWWWN",
+    "NyyyyyyyyyWWWN",
+    "NyyyyyyyyWWWWN",
+    "NWWWWWWWWWWWWN",
+    ".NNNNNNNNNNNN.",
+]
+
+pub const HERO_ROLL: [str; 11] = [
+    "...NNNNNN...",
+    "..NJJLLLLN..",
+    ".NJJLLLLLMN.",
+    "NJLLPPPLLMMN",
+    "NLLPQQQPLLMN",
+    "NLPQeeNQPLMN",
+    "NLLPQeeQPLMN",
+    "NLLLPQQPLMMN",
+    ".NLLLLLLMMN.",
+    "..NMMMMMMN..",
+    "...NNNNNN...",
+]
+
+pub const ICON_STAFF: [str; 9] = [
+    "......NNN",
+    ".....NGuN",
+    "....NGuN.",
+    "...NGuN..",
+    "..NGuN...",
+    ".NGuN....",
+    "NGuN.....",
+    "NuN......",
+    "NN.......",
+]
+
+pub const ICON_SLING: [str; 9] = [
+    "NN.....NN",
+    "NaN...NaN",
+    ".NaN.NaN.",
+    ".NaN.NaN.",
+    "..NaNaN..",
+    "..NxxmN..",
+    "..NxmmN..",
+    "...NNN...",
+    ".........",
+]
+
+pub const ICON_HAMMER: [str; 9] = [
+    ".NNNNNNN.",
+    "NVyyyyWWN",
+    "NyyyyyWWN",
+    "NWWWWWWWN",
+    ".NNNuNNN.",
+    "...NuN...",
+    "...NuN...",
+    "...NuN...",
+    "...NNN...",
+]
+
 /// 5 by 7 glyphs, one byte per column with the top pixel in bit 0: space to `Z`.
 pub const FONT: [u8; 295] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5F, 0x00, 0x00, 0x00, 0x07, 0x00, 0x07, 0x00, 0x14, 0x7F, 0x14, 0x7F, 0x14,

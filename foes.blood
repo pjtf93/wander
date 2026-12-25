@@ -1,0 +1,213 @@
+/// The kinds of husk. A plain one only follows. The others each ask for a different answer:
+/// a stag charges and must be dodged, a mourner throws sparks, and a warden hides behind a shield.
+namespace wander
+
+@derive(Copy, Eq)
+pub enum Kind { Husk, Stag, Mourner, Warden }
+
+@derive(Copy, Eq)
+pub enum Act { Roam, Windup, Rush, Dazed }
+
+const STAG_RANGE: i64 = 78
+pub const STAG_WINDUP: u64 = 36
+const STAG_RUSH: u64 = 26
+const STAG_SPEED: i64 = 46
+const MOURN_EVERY: u64 = 80
+pub const MOURN_WINDUP: u64 = 26
+/// A warden turns to face the hero only this often, which is time enough to get behind it.
+const WARDEN_TURNS: u64 = 48
+const GUARD_DOWN: u64 = 200
+
+pub fn toughness(k: Kind) -> u64 { match k { .Husk => 2, .Stag => 5, .Mourner => 4, .Warden => 5 } }
+
+pub fn Husk.shielded(h: Husk) -> bool { h.kind == .Warden && h.asleep == 0 && h.open == 0 }
+
+/// In the middle of an attack, which light blows do not interrupt.
+pub fn Husk.braced(h: Husk) -> bool { h.act is .Windup | .Rush }
+
+/// Chooses who each husk is. `tier` rises with every island mended, and by one underground.
+pub fn outfit(mut husks: Vec<Husk>, seed: u64, tier: u64) {
+    // Out of 100, added up: stag, mourner, warden. The rest are plain.
+    let odds: [u64; 3] = match std.num.min(tier, 4) { 0 => [12, 24, 24], 1 => [20, 38, 48], 2 => [22, 44, 60], 3 => [25, 50, 70], _ => [28, 56, 82] }
+    for i in 0..husks.len() {
+        let h = husks[i]
+        let r = hash(i.to_i64(), 71, seed + 1600) % 100
+        h.kind = if r < odds[0] { .Stag } else if r < odds[1] { .Mourner } else if r < odds[2] { .Warden } else { .Husk }
+        // After the story, everything is a little tougher.
+        h.hp = toughness(h.kind) + (if tier > 4 { 1u64 } else { 0 })
+        h.homex = h.x
+        h.homey = h.y
+        husks[i] = h
+    }
+}
+
+/// Dresses the husks above and below for the hero's place in the story.
+pub fn Game.muster(mut g: Game) {
+    let seed = g.cave.world.seed
+    outfit(mut g.husks, seed, g.chapter)
+    outfit(mut g.cave.husks, seed + 1, g.chapter + 1)
+}
+
+/// A new morning: whatever fell is back where it began, unless the hero is standing there.
+pub fn Game.new_day(mut g: Game) {
+    let tier = g.chapter
+    let here = (g.x, g.y)
+    restore(mut g.husks, tier, here.0, here.1)
+    restore(mut g.cave.husks, tier, here.0, here.1)
+}
+
+priv fn restore(mut husks: Vec<Husk>, tier: u64, x: i64, y: i64) {
+    let clear = 160 * SUB
+    for i in 0..husks.len() {
+        let h = husks[i]
+        if !h.fallen || (h.homex - x) * (h.homex - x) + (h.homey - y) * (h.homey - y) < clear * clear { continue }
+        husks[i] = Husk { x: h.homex, y: h.homey, homex: h.homex, homey: h.homey, kind: h.kind, hp: toughness(h.kind) + (if tier > 4 { 1u64 } else { 0 }) }
+    }
+}
+
+/// What the lantern does to each kind.
+pub fn Husk.dazzle(mut h: Husk, nap: u64) {
+    match h.kind {
+        .Husk => { h.asleep = nap }
+        .Mourner => { h.asleep = nap / 2 }
+        // Too stubborn to sleep: one loses its footing, the other its guard.
+        .Stag => { h.act = .Dazed; h.age = 0 }
+        .Warden => { h.open = GUARD_DOWN }
+    }
+    h.chasing = false
+    if h.act != .Dazed { h.act = .Roam; h.age = 0 }
+}
+
+/// Steers foe `h`, which has noticed the hero (ax, ay) sub-pixels away. Sets its next stride.
+pub fn Game.hunt(mut g: Game, mut h: Husk, ax: i64, ay: i64, bold: i64) {
+    let slant = sign(ax) != 0 && sign(ay) != 0
+    match h.kind {
+        // Slower than a walking hero, so running away always works.
+        .Husk => {
+            let speed = bold + (if slant { 9i64 } else { 13 })
+            h.dx = sign(ax) * speed
+            h.dy = sign(ay) * speed
+        }
+        .Warden => {
+            if h.age % WARDEN_TURNS == 0 || (h.facex == 0 && h.facey == 0) { h.facex = ax / SUB; h.facey = ay / SUB }
+            h.age += 1
+            // With its guard down it stumbles.
+            let speed = if h.open > 0 { 4i64 } else { bold + (if slant { 7i64 } else { 10 }) }
+            h.dx = sign(ax) * speed
+            h.dy = sign(ay) * speed
+        }
+        .Stag => g.hunt_stag(mut h, ax, ay, slant),
+        .Mourner => g.hunt_mourner(mut h, ax, ay, slant),
+    }
+}
+
+priv fn Game.hunt_stag(mut g: Game, mut h: Husk, ax: i64, ay: i64, slant: bool) {
+    let d2 = (ax / SUB) * (ax / SUB) + (ay / SUB) * (ay / SUB)
+    h.facex = ax
+    if h.act == .Windup {
+        h.dx = 0
+        h.dy = 0
+        h.age += 1
+        // It commits before it runs, so a roll at the last moment works.
+        if h.age == STAG_WINDUP - 8 {
+            let turn = g.aim(h.x, h.y)
+            h.pushx = wave(turn + 64) * STAG_SPEED / 64
+            h.pushy = wave(turn) * STAG_SPEED / 64
+        }
+        if h.age >= STAG_WINDUP { h.act = .Rush; h.age = 0; g.cue(.Charge) }
+        return
+    }
+    let speed: i64 = if slant { 10 } else { 14 }
+    h.dx = sign(ax) * speed
+    h.dy = sign(ay) * speed
+    if d2 < STAG_RANGE * STAG_RANGE { h.act = .Windup; h.age = 0; g.cue(.Snort) }
+}
+
+priv fn Game.hunt_mourner(mut g: Game, mut h: Husk, ax: i64, ay: i64, slant: bool) {
+    let d2 = (ax / SUB) * (ax / SUB) + (ay / SUB) * (ay / SUB)
+    h.age += 1
+    if h.act == .Windup {
+        h.dx = 0
+        h.dy = 0
+        if h.age < MOURN_WINDUP { return }
+        let turn = g.aim(h.x, h.y)
+        let fan: u64 = if g.chapter >= 2 { 3 } else { 1 }
+        for k in 0..fan { g.throw(h.x, h.y - 8 * SUB, turn + 256 + k * 22 - (fan - 1) * 11, wander.art.BLOSSOM) }
+        h.act = .Roam
+        h.age = 0
+        return
+    }
+    // Keeps its distance: closes in from afar, drifts back when crowded.
+    let speed: i64 = if slant { 7 } else { 10 }
+    let way: i64 = if d2 > 88 * 88 { 1 } else if d2 < 58 * 58 { -1 } else { 0 }
+    h.dx = sign(ax) * speed * way
+    h.dy = sign(ay) * speed * way
+    if h.age > MOURN_EVERY && d2 < 120 * 120 { h.act = .Windup; h.age = 0; g.cue(.Snort) }
+}
+
+/// A stag in full charge, or finding its feet afterwards. True while there is nothing else for it to do.
+pub fn Game.carry_on(mut g: Game, mut h: Husk) -> bool {
+    if h.act == .Dazed {
+        h.age += 1
+        if h.age > 85 { h.act = .Roam; h.age = 0 }
+        return true
+    }
+    if h.act != .Rush { return false }
+    h.age += 1
+    h.dx = h.pushx
+    h.dy = h.pushy
+    let free = fits(g.world, h.x + h.dx, h.y + h.dy) && !peaceful(g.world, h.x + h.dx, h.y + h.dy)
+    if free { h.x += h.dx; h.y += h.dy }
+    if !free { g.cue(.Thud); g.shake = 6 }
+    if !free || h.age > STAG_RUSH { h.act = .Dazed; h.age = 0 }
+    true
+}
+
+/// Draws any kind of husk with its feet at (x, y).
+pub fn Screen.foe(mut s: Screen, h: Husk, season: Season, x: i64, y: i64, ticks: u64) {
+    if h.fallen { return }
+    // A blow shows as a flicker.
+    if h.reel > 9 && ticks % 2 == 0 { return }
+    let ramp = look(season).husk
+    if h.asleep > 0 || h.kind == .Husk { s.husk(h, season, x, y, ticks); return }
+    let pace: u64 = if h.chasing { 8 } else { 18 }
+    let bob = ((ticks / pace) % 2).to_i64()
+    let shake: i64 = if h.act == .Windup && ticks % 4 < 2 { 1 } else { 0 }
+    let left = if h.act == .Rush { h.pushx < 0 } else if h.kind == .Stag && h.act == .Windup { h.facex < 0 } else { h.dx < 0 }
+    match h.kind {
+        .Stag => {
+            s.shadow(x, y + 1, 9, 2)
+            s.leafy(wander.art.STAG, x - 10 + shake, y - 14 - (if h.act == .Rush { (ticks / 3 % 2).to_i64() } else if h.act == .Dazed { 0 } else { bob }), left, ramp)
+        }
+        .Mourner => {
+            let float = 3 + wave(ticks * 4) / 32
+            s.shadow(x, y + 1, 6, 2)
+            s.leafy(wander.art.MOURNER, x - 8 + shake, y - 18 - float, left, ramp)
+            if h.act == .Windup {
+                let grow = 1 + (h.age / 10).to_i64()
+                s.fill(x - grow / 2, y - 24 - float - grow, grow + 1, grow + 1, wander.art.SPARK)
+            }
+        }
+        _ => {
+            s.shadow(x, y + 1, 9, 3)
+            let up = h.facey < 0 && h.facey * h.facey > h.facex * h.facex
+            let sx = if h.facex * h.facex >= h.facey * h.facey { if h.facex < 0 { -13i64 } else { 5 } } else { -4 }
+            if up && h.open == 0 { s.sprite(wander.art.SHIELD, x + sx, y - 15 - bob, false) }
+            s.leafy(wander.art.WARDEN, x - 9, y - 17 - bob, false, ramp)
+            // With its guard down, the shield hangs low.
+            if h.open > 0 { s.sprite(wander.art.SHIELD, x + 6, y - 6, false) } else if !up { s.sprite(wander.art.SHIELD, x + sx, y - 12 - bob, false) }
+        }
+    }
+    if h.act == .Dazed || (h.kind == .Warden && h.open > 0) {
+        for k in 0u64..3 {
+            let turn = ticks * 5 + k * 85
+            s.dot(x + wave(turn + 64) / 8, y - 21 + wave(turn) / 22, wander.art.SPARK)
+        }
+    }
+    if h.act == .Windup && h.kind == .Stag {
+        // A mark over its head: get ready to roll.
+        s.fill(x - 2, y - 27, 4, 9, wander.art.INK)
+        s.fill(x - 1, y - 26, 2, 4, wander.art.RED)
+        s.fill(x - 1, y - 20, 2, 1, wander.art.RED)
+    }
+}

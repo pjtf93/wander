@@ -20,6 +20,22 @@ pub struct Husk {
     pub dy: i64 = 0
     pub asleep: u64 = 0
     pub chasing: bool = false
+    pub kind: Kind = .Husk
+    pub hp: u64 = 2
+    /// Let go until the next morning.
+    pub fallen: bool = false
+    pub act: Act = .Roam
+    pub age: u64 = 0
+    /// Ticks left of being knocked back, and the stride of it. A stag also keeps its charge here.
+    pub reel: u64 = 0
+    pub pushx: i64 = 0
+    pub pushy: i64 = 0
+    /// Which way a warden holds its shield, and how long its guard stays down.
+    pub facex: i64 = 0
+    pub facey: i64 = 0
+    pub open: u64 = 0
+    pub homex: i64 = 0
+    pub homey: i64 = 0
 }
 
 pub fn place_husks(w: World, open: Vec<bool>) -> Vec<Husk> {
@@ -41,9 +57,9 @@ pub fn place_husks(w: World, open: Vec<bool>) -> Vec<Husk> {
     husks
 }
 
-priv fn sign(n: i64) -> i64 { if n > 24 { 1 } else if n < -24 { -1 } else { 0 } }
+pub fn sign(n: i64) -> i64 { if n > 24 { 1 } else if n < -24 { -1 } else { 0 } }
 
-priv fn peaceful(w: World, x: i64, y: i64) -> bool {
+pub fn peaceful(w: World, x: i64, y: i64) -> bool {
     distance2(Spot { x: x / (TILE * SUB), y: y / (TILE * SUB) }, w.spawn) <= CAMP_PEACE * CAMP_PEACE
 }
 
@@ -57,39 +73,54 @@ pub fn Game.step_husks(mut g: Game) {
     let hush = g.hush()
     for i in 0..g.husks.len() {
         let h = g.husks[i]
+        if h.fallen { continue }
         let ax = g.x - h.x
         let ay = g.y - h.y
         let d2 = ax * ax + ay * ay
+        if h.open > 0 { h.open -= 1 }
+        if h.reel > 0 {
+            h.reel -= 1
+            if !h.braced() {
+                if h.reel > 4 {
+                    if fits(g.world, h.x + h.pushx, h.y) { h.x += h.pushx }
+                    if fits(g.world, h.x, h.y + h.pushy) { h.y += h.pushy }
+                }
+                g.husks[i] = h
+                continue
+            }
+        }
         let reach = g.flare_reach() * SUB
         if lit && d2 < reach * reach {
-            if h.asleep == 0 { g.cue(.Doze) }
-            h.asleep = nap
-            h.chasing = false
+            if h.asleep == 0 && h.open == 0 && h.act != .Dazed { g.cue(.Doze) }
+            h.dazzle(nap)
         }
         if h.asleep > 0 {
             h.asleep -= 1
             g.husks[i] = h
             continue
         }
-        let range = if h.chasing { FORGET } else { (if night { NOTICE * 4 / 3 } else { NOTICE }) * hush / 16 }
-        let was = h.chasing
-        h.chasing = !hidden && d2 < range * range
-        if h.chasing && !was { g.cue(.Notice) }
-        if h.chasing {
-            // Slower than a walking hero, so running away always works.
-            let bold: i64 = if night { 2 } else { 0 }
-            let speed: i64 = bold + (if sign(ax) != 0 && sign(ay) != 0 { 9i64 } else { 13 })
-            h.dx = sign(ax) * speed
-            h.dy = sign(ay) * speed
-        } else if (g.ticks + i * 53) % 120 == 0 {
-            let r = hash(i.to_i64(), (g.ticks / 120).to_i64() % 4096, g.world.seed + 600)
-            h.dx = ((r >> 8) % 3).to_i64() * 5 - 5
-            h.dy = ((r >> 16) % 3).to_i64() * 5 - 5
+        if !g.carry_on(mut h) {
+            let range = if h.chasing { FORGET } else { (if night { NOTICE * 4 / 3 } else { NOTICE }) * hush / 16 }
+            let was = h.chasing
+            h.chasing = !hidden && d2 < range * range
+            if h.chasing && !was {
+                g.cue(.Notice)
+                // A mourner is quick with its first spark.
+                if h.kind == .Mourner { h.age = std.num.max(h.age, 60) }
+            }
+            if h.chasing {
+                g.hunt(mut h, ax, ay, if night { 2 } else { 0 })
+            } else if (g.ticks + i * 53) % 120 == 0 {
+                h.act = .Roam
+                let r = hash(i.to_i64(), (g.ticks / 120).to_i64() % 4096, g.world.seed + 600)
+                h.dx = ((r >> 8) % 3).to_i64() * 5 - 5
+                h.dy = ((r >> 16) % 3).to_i64() * 5 - 5
+            }
+            if fits(g.world, h.x + h.dx, h.y) && !peaceful(g.world, h.x + h.dx, h.y) { h.x += h.dx }
+            if fits(g.world, h.x, h.y + h.dy) && !peaceful(g.world, h.x, h.y + h.dy) { h.y += h.dy }
         }
-        if fits(g.world, h.x + h.dx, h.y) && !peaceful(g.world, h.x + h.dx, h.y) { h.x += h.dx }
-        if fits(g.world, h.x, h.y + h.dy) && !peaceful(g.world, h.x, h.y + h.dy) { h.y += h.dy }
         g.husks[i] = h
-        if g.safe == 0 && ax * ax < 144 * 144 && ay * ay < 128 * 128 { g.hurt(ax, ay) }
+        if g.safe == 0 && h.act != .Dazed && ax * ax < 144 * 144 && ay * ay < 128 * 128 { g.hurt(ax, ay) }
         if g.mode != .Play { return }
     }
     // The camp mends a heart each second.
@@ -99,6 +130,9 @@ pub fn Game.step_husks(mut g: Game) {
 /// Takes a heart and shoves the hero along (ax, ay), away from the husk.
 pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
     g.safe = UNHURT
+    g.swing = 0
+    g.queued = false
+    g.shake = 8
     if g.hearts > 1 {
         g.hearts -= 1
         g.cue(.Hurt)

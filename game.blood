@@ -98,6 +98,27 @@ pub struct Game {
     pub below: bool = false
     /// Vaults emptied, over every island. Each one makes the hero a little stronger.
     pub deep: u64 = 0
+    pub weapon: u64 = 0
+    pub sling: bool = false
+    pub hammer: bool = false
+    /// Ticks left of the current swing, its place in a combo, and a blow asked for too early.
+    pub swing: u64 = 0
+    pub combo: u64 = 0
+    pub combo_left: u64 = 0
+    pub queued: bool = false
+    pub roll: u64 = 0
+    pub roll_wait: u64 = 0
+    pub rollx: i64 = 0
+    pub rolly: i64 = 0
+    /// Ticks the world holds its breath after a hit, and the camera trembles.
+    pub freeze: u64 = 0
+    pub shake: u64 = 0
+    pub jarred: u64 = 0
+    pub drops: Vec<Drop> = []
+    pub puffs: Vec<Puff> = []
+    /// Husks let go so far.
+    pub freed: u64 = 0
+    pub told_shield: bool = false
 }
 
 pub const RELIC_NAMES: [str; 5] = ["THE SUN SEAL", "THE MOON HOOK", "THE FIRST SEED", "THE TIDE BELL", "THE LAST EMBER"]
@@ -131,6 +152,7 @@ pub fn Game.new(seed: u64) -> Game {
         calm: [false for _ in 0..RELICS]
         soothed: [0u64 for _ in 0..RELICS]
     }
+    g.muster()
     g.settle_fox()
     g.reveal()
     g
@@ -185,6 +207,8 @@ pub fn fits(w: World, x: i64, y: i64) -> bool {
 }
 
 priv fn Game.walk(mut g: Game) {
+    if g.roll > 0 { g.tumble(); return }
+    if g.weapon == HAMMER && g.swing > 0 { g.walking = false; return }
     let h = g.held
     let dx: i64 = (if h.right { 1i64 } else { 0 }) - (if h.left { 1i64 } else { 0 })
     let dy: i64 = (if h.down { 1i64 } else { 0 }) - (if h.up { 1i64 } else { 0 })
@@ -349,15 +373,18 @@ pub fn Game.step(mut g: Game) {
         g.page_age += 1
     }
     if g.mode != .Play { return }
+    if g.freeze > 0 { g.freeze -= 1; return }
     g.play_ticks += 1
     g.total_ticks += 1
     g.pass_time()
     g.brew()
     if g.play_ticks % 600 == 0 { g.save_due = true }
     if g.message_left > 0 { g.message_left -= 1 }
+    g.step_arms()
     g.walk()
     if g.below {
         g.step_husks()
+        if g.mode == .Play { g.step_motes() }
         if g.mode == .Play && g.below { g.step_cave() }
         return
     }
@@ -366,6 +393,7 @@ pub fn Game.step(mut g: Game) {
     g.step_white_fox()
     if g.mode != .Play { return }
     g.step_husks()
+    if g.mode == .Play { g.step_motes() }
     if g.mode == .Play { g.step_guardian() }
     if g.mode == .Play { g.gather() }
     g.lean()
@@ -426,6 +454,12 @@ pub fn Game.confirm(mut g: Game) {
             next.raft = g.raft
             next.wick = g.wick
             next.deep = g.deep
+            next.sling = g.sling
+            next.hammer = g.hammer
+            next.weapon = g.weapon
+            next.freed = g.freed
+            next.told_shield = g.told_shield
+            next.muster()
             next.max_hearts = g.max_hearts
             next.hearts = g.max_hearts
             g = move next

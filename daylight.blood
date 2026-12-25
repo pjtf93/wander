@@ -108,6 +108,7 @@ pub fn Screen.dusk(mut s: Screen, g: Game, camx: i64, camy: i64) {
     if g.flaring() { s.glow(hx, hy, 70 + (g.lantern_rest() - g.flare_wait).to_i64() * 3) }
     if g.below {
         s.cave_lights(g, camx, camy)
+        for m in g.motes { if !m.pebble { s.glow(m.x / SUB - camx, m.y / SUB - camy, 13) } }
         for h in g.husks { s.eyes(g, h, camx, camy) }
         return
     }
@@ -124,8 +125,8 @@ pub fn Screen.dusk(mut s: Screen, g: Game, camx: i64, camy: i64) {
     if fx > -30 && fy > -30 && fx < VIEW_W + 30 && fy < VIEW_H + 30 { s.glow(fx, fy, 26) }
     if g.guardian is .Some(b) {
         s.glow(b.x / SUB - camx, b.y / SUB - camy - 10, 46)
-        for m in g.motes { s.glow(m.x / SUB - camx, m.y / SUB - camy, 13) }
     }
+    for m in g.motes { if !m.pebble { s.glow(m.x / SUB - camx, m.y / SUB - camy, 13) } }
     if !g.is_dark() { return }
     for h in g.husks { s.eyes(g, h, camx, camy) }
     if g.world.season() is .Summer | .Spring && !g.is_rough() { s.fireflies(g, camx, camy) }
@@ -134,10 +135,16 @@ pub fn Screen.dusk(mut s: Screen, g: Game, camx: i64, camy: i64) {
 /// Husk eyes shine in the dark, before the husk itself can be seen.
 priv fn Screen.eyes(mut s: Screen, g: Game, h: Husk, camx: i64, camy: i64) {
     let t = Spot { x: h.x / SUB / TILE, y: h.y / SUB / TILE }
-    if h.asleep > 0 || !g.seen[at(t.x, t.y)] || (g.ticks + h.x.to_u64()) % 170 < 7 { return }
+    if h.asleep > 0 || h.fallen || !g.seen[at(t.x, t.y)] || (g.ticks + h.x.to_u64()) % 170 < 7 { return }
     let pace: u64 = if h.chasing { 8 } else { 18 }
     let top = h.y / SUB - camy - 9 - ((g.ticks / pace) % 2).to_i64()
     let left = h.x / SUB - camx - 8
+    if h.kind == .Stag {
+        s.fill(left + (if h.dx < 0 { 5 } else { 10 }), top, 1, 2, if h.act == .Windup { wander.art.RED } else { wander.art.WHITE })
+        return
+    }
+    if h.kind == .Mourner { top -= 6 }
+    if h.kind == .Warden { top -= 3 }
     let first: i64 = if h.dx < 0 { 6 } else { 5 }
     for k in 0i64..2 {
         s.dot(left + first + k * 4, top, wander.art.WHITE)
@@ -175,6 +182,7 @@ pub fn Screen.sundial(mut s: Screen, g: Game, x: i64, y: i64) {
 /// Moves the day on by one tick and lets it be heard.
 pub fn Game.pass_time(mut g: Game) {
     g.clock = (g.clock + 1) % DAY
+    if g.clock == DAWN { g.new_day() }
     if g.below { return }
     if g.clock == DUSK { g.cue(.Evening); g.say("IT IS GETTING DARK. MAREN KEEPS A FIRE.") }
     if g.clock == NIGHT { g.cue(.Owl) }
@@ -188,4 +196,4 @@ pub fn Game.pass_time(mut g: Game) {
 }
 
 /// Wakes at first light. Daytime is left alone.
-pub fn Game.sleep_till_dawn(mut g: Game) { if g.clock >= DUSK && g.clock < DAWN { g.clock = DAWN } }
+pub fn Game.sleep_till_dawn(mut g: Game) { if g.clock >= DUSK && g.clock < DAWN { g.clock = DAWN; g.new_day() } }

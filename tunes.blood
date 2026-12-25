@@ -51,12 +51,14 @@ pub enum Cue {
     Wake, Spark, Charge, Tired, Soothe, Calm, Gate
     TalkMaren, TalkOto, TalkOren, TalkStone
     Evening, Morning, Owl, Cricket, Bird, Yip, Keepsake, Thunder, Drip, Kindle, Rumble
+    Swish, Hit, Clang, Leaves, Roll, Thud, Heave, Snort
 }
 
-pub const CUES: [Cue; 40] = [
+pub const CUES: [Cue; 48] = [
     .StepSoft, .StepSnow, .StepStone, .Paddle, .Flare, .Dry, .Notice, .Doze, .Hurt, .Fall,
     .Hum, .Acorn, .Relic, .Chest, .Page, .Cursor, .Buy, .Refuse, .Wake, .Spark, .Charge, .Tired, .Soothe, .Calm, .Gate,
     .TalkMaren, .TalkOto, .TalkOren, .TalkStone, .Evening, .Morning, .Owl, .Cricket, .Bird, .Yip, .Keepsake, .Thunder, .Drip, .Kindle, .Rumble,
+    .Swish, .Hit, .Clang, .Leaves, .Roll, .Thud, .Heave, .Snort,
 ]
 
 /// Notes one after another, `gap` milliseconds apart.
@@ -170,6 +172,30 @@ pub fn effect(c: Cue) -> Vec<i16> {
             wander.synth.add(mut m, wander.synth.Tone { ms: 1200, from: 52.0, to: 40.0, volume: 0.24, attack: 300 })
             m
         }
+        .Swish => one(wander.synth.Tone { ms: 130, from: 2200.0, to: 5200.0, volume: 0.15, wave: .Noise, attack: 40 }),
+        .Hit => {
+            let m = one(wander.synth.Tone { ms: 140, from: 240.0, to: 80.0, volume: 0.32, wave: .Square, attack: 1 })
+            wander.synth.add(mut m, wander.synth.Tone { ms: 70, from: 4200.0, to: 1500.0, volume: 0.20, wave: .Noise, attack: 1 })
+            m
+        }
+        .Clang => {
+            let m = one(wander.synth.Tone { ms: 380, from: 1320.0, to: 1300.0, volume: 0.14, wave: .Pulse, attack: 1 })
+            wander.synth.add(mut m, wander.synth.Tone { ms: 300, from: 1870.0, to: 1850.0, volume: 0.10, wave: .Triangle, attack: 1 })
+            m
+        }
+        .Leaves => {
+            let m = run("G4 C5 G5", 60, 340, 0.15, .Triangle)
+            wander.synth.add(mut m, wander.synth.Tone { ms: 450, from: 3000.0, to: 6500.0, volume: 0.12, wave: .Noise, attack: 60 })
+            m
+        }
+        .Roll => one(wander.synth.Tone { ms: 210, from: 900.0, to: 2400.0, volume: 0.14, wave: .Noise, attack: 70 }),
+        .Thud => {
+            let m = one(wander.synth.Tone { ms: 420, from: 120.0, to: 38.0, volume: 0.48, wave: .Triangle, attack: 1 })
+            wander.synth.add(mut m, wander.synth.Tone { ms: 200, from: 900.0, to: 250.0, volume: 0.24, wave: .Noise, attack: 1 })
+            m
+        }
+        .Heave => one(wander.synth.Tone { ms: 300, from: 300.0, to: 1100.0, volume: 0.15, wave: .Noise, attack: 180 }),
+        .Snort => one(wander.synth.Tone { ms: 260, from: 170.0, to: 330.0, volume: 0.18, wave: .Pulse, attack: 90 }),
         .Bird => {
             let m = wander.synth.silence(620)
             wander.synth.add(mut m, wander.synth.Tone { ms: 110, from: 2300.0, to: 3100.0, volume: 0.06, attack: 12 })

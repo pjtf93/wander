@@ -52,6 +52,9 @@ priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
             } }
             'v' | 'V' => { if down { a.game.turn_down() } }
             'j' | 'J' => { if down { a.game.toggle_journal() } }
+            'x' | 'X' | 'k' | 'K' => { if down { a.game.strike() } }
+            'c' | 'C' | 'l' | 'L' => { if down { a.game.dodge() } }
+            'q' | 'Q' => { if down { a.game.swap_weapon() } }
             'm' | 'M' => { if down { a.game.toggle_map() } }
             _ => {}
         },

@@ -235,6 +235,12 @@ priv fn Screen.part(mut s: Screen, rows: [str], x: i64, y: i64, off: i64, left: 
 
 pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
     // Blink while recovering from a husk.
+    if g.roll > 0 {
+        s.shadow(px + 1, py + 1, 7, 2)
+        s.sprite(wander.art.HERO_ROLL, px - 6, py - 10, (g.roll / 3) % 2 == 0)
+        return
+    }
+    if g.facing == .Up { s.arms(g, px, py) }
     if g.safe > 0 && g.mode == .Play && (g.safe / 5) % 2 == 0 { return }
     let raised: i64 = if g.flaring() { 5 } else { 0 }
     // Four beats: one foot, passing, the other foot, passing. The body rises as the feet pass.
@@ -268,7 +274,8 @@ pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
         s.part(wander.art.HERO_SIDE, x, y, 0, left)
         let swing: i64 = if !walking || passing { 6 } else if beat == 0 { 8 } else { 4 }
         s.part(wander.art.HAND, x, y + 12, swing, left)
-        s.part(wander.art.LANTERN, x, y + 11 - raised, swing + 3, left)
+        if g.swing == 0 { s.part(wander.art.LANTERN, x, y + 11 - raised, swing + 3, left) }
+        s.arms(g, px, py)
         return
     }
     if passing {
@@ -288,5 +295,8 @@ pub fn Screen.hero(mut s: Screen, g: Game, px: i64, py: i64) {
     if walking && !passing {
         if beat == 0 { s.part(wander.art.RAISED_ARMS[1], x, y + 12, 12, false) } else { s.part(wander.art.RAISED_ARMS[0], x, y + 12, 1, false) }
     }
-    if g.facing == .Down { s.part(wander.art.LANTERN, x, y + 11 - raised, 12, false) }
+    if g.facing == .Down {
+        if g.swing == 0 { s.part(wander.art.LANTERN, x, y + 11 - raised, 12, false) }
+        s.arms(g, px, py)
+    }
 }

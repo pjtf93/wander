@@ -3,14 +3,14 @@ namespace wander
 
 pub const ACORNS: u64 = 40
 pub const ISLETS: u64 = 3
-pub const WARES: u64 = 4
+pub const WARES: u64 = 6
 pub const BASE_HEARTS: u64 = 3
 pub const MOST_HEARTS: u64 = 5
 const CHEST_ACORNS: u64 = 8
 
-pub const WARE_NAMES: [str; 4] = ["RAFT", "HEART CHARM", "BRIGHT WICK", "RELIC RUMOUR"]
-pub const WARE_NOTES: [str; 4] = ["SAIL ANY WATER", "ONE MORE HEART", "LANTERN RESTS LESS", "MARKS ONE ON YOUR MAP"]
-const WARE_PRICES: [u64; 4] = [12, 10, 8, 5]
+pub const WARE_NAMES: [str; 6] = ["RAFT", "HEART CHARM", "BRIGHT WICK", "RELIC RUMOUR", "SLING", "BELL HAMMER"]
+pub const WARE_NOTES: [str; 6] = ["SAIL ANY WATER", "ONE MORE HEART", "LANTERN RESTS LESS", "MARKS ONE ON YOUR MAP", "HITS FROM FAR. Q SWAPS", "SLOW. BREAKS SHIELDS"]
+const WARE_PRICES: [u64; 6] = [12, 10, 8, 5, 10, 18]
 
 pub fn price(ware: u64) -> u64 { WARE_PRICES[ware] }
 
@@ -156,7 +156,9 @@ pub fn Game.refusal(g: Game, ware: u64) -> Option<str> {
         0 => if g.raft { return .Some("YOU HAVE ONE") },
         1 => if g.max_hearts >= MOST_HEARTS { return .Some("NO MORE FIT") },
         2 => if g.wick { return .Some("YOU HAVE ONE") },
-        _ => if g.next_rumour() is .None { return .Some("NONE LEFT") },
+        3 => if g.next_rumour() is .None { return .Some("NONE LEFT") },
+        4 => if g.sling { return .Some("YOU HAVE ONE") },
+        _ => if g.hammer { return .Some("YOU HAVE ONE") },
     }
     if g.acorns < price(ware) { .Some("TOO FEW ACORNS") } else { .None }
 }
@@ -190,6 +192,8 @@ pub fn Game.buy(mut g: Game) {
         0 => { g.raft = true; g.shop_note = "SHE FLOATS. MOSTLY." }
         1 => { g.max_hearts += 1; g.hearts = g.max_hearts; g.shop_note = "WEAR IT CLOSE." }
         2 => { g.wick = true; g.shop_note = "MIND YOUR EYES." }
+        4 => { g.sling = true; g.weapon = SLING; g.shop_note = "PEBBLES ARE FREE." }
+        5 => { g.hammer = true; g.weapon = HAMMER; g.shop_note = "IT RANG ONCE. LOUDLY." }
         _ => {
             if g.next_rumour() is .Some(r) {
                 for dy in -2i64..3 {

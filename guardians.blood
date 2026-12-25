@@ -28,7 +28,18 @@ pub struct Guardian {
 
 /// A spark thrown by a guardian. Pillars, trees and the lantern stop it.
 @derive(Copy)
-pub struct Mote { pub x: i64, pub y: i64, pub dx: i64, pub dy: i64, pub left: u64 }
+pub struct Mote {
+    pub x: i64
+    pub y: i64
+    pub dx: i64
+    pub dy: i64
+    pub left: u64
+    /// Thrown or knocked back by the hero: it hurts the others now.
+    pub ours: bool = false
+    pub pebble: bool = false
+    /// Its colours.
+    pub ramp: u8 = 46
+}
 
 pub const GUARDIAN_NAMES: [str; 5] = ["SUN", "MOON", "SEED", "TIDE", "EMBER"]
 
@@ -46,13 +57,13 @@ pub fn wave(turn: u64) -> i64 {
 
 priv fn attack_length(which: u64) -> u64 { match which { 0 => 190, 1 => 160, 2 => 150, 3 => 135, _ => 150 } }
 
-priv fn Game.throw(mut g: Game, x: i64, y: i64, turn: u64) {
+pub fn Game.throw(mut g: Game, x: i64, y: i64, turn: u64, ramp: u8) {
     g.cue(.Spark)
-    g.motes.push(Mote { x, y, dx: wave(turn + 64) * 19 / 64, dy: wave(turn) * 19 / 64, left: 85 })
+    g.motes.push(Mote { x, y, dx: wave(turn + 64) * 19 / 64, dy: wave(turn) * 19 / 64, left: 85, ramp })
 }
 
 /// The turn that points from (x, y) at the hero, to the nearest of 32 directions.
-priv fn Game.aim(g: Game, x: i64, y: i64) -> u64 {
+pub fn Game.aim(g: Game, x: i64, y: i64) -> u64 {
     let best: u64 = 0
     let best_dot: i64 = -1_000_000_000
     for i in 0u64..32 {
@@ -64,13 +75,14 @@ priv fn Game.aim(g: Game, x: i64, y: i64) -> u64 {
 
 priv fn Game.attack(mut g: Game, mut b: Guardian, cx: i64, cy: i64) {
     let t = b.age
+    let ramp = wander.art.GUARDIAN_RAMPS[b.which % 5]
     match b.which {
         0 => {
             // Sun: circles the shrine, tightening. The middle is safe.
             let turn = t * 3
             b.x = cx + wave(turn + 64) * 38 * SUB / 64
             b.y = cy + wave(turn) * 34 * SUB / 64
-            if t % 48 == 24 { g.throw(b.x, b.y, g.aim(b.x, b.y)) }
+            if t % 48 == 24 { g.throw(b.x, b.y, g.aim(b.x, b.y), ramp) }
         }
         1 => {
             // Moon: vanishes, reappears elsewhere and throws one aimed spark.
@@ -79,20 +91,20 @@ priv fn Game.attack(mut g: Game, mut b: Guardian, cx: i64, cy: i64) {
                 b.x = cx + wave(turn + 64) * 36 * SUB / 64
                 b.y = cy + wave(turn) * 32 * SUB / 64
             }
-            if t % 40 == 24 { g.throw(b.x, b.y, g.aim(b.x, b.y)) }
+            if t % 40 == 24 { g.throw(b.x, b.y, g.aim(b.x, b.y), ramp) }
         }
         2 => {
             // Seed: sows four ways, then between them.
             if t % 30 == 10 {
                 let twist: u64 = if (t / 30) % 2 == 0 { 0 } else { 32 }
-                for i in 0u64..4 { g.throw(b.x, b.y, i * 64 + twist) }
+                for i in 0u64..4 { g.throw(b.x, b.y, i * 64 + twist, ramp) }
             }
         }
         3 => {
             // Tide: slow rings of eight. Stand between two sparks, or behind a pillar.
             if t % 45 == 12 {
                 let twist = (t / 45) * 16
-                for i in 0u64..8 { g.throw(b.x, b.y, i * 32 + twist) }
+                for i in 0u64..8 { g.throw(b.x, b.y, i * 32 + twist, ramp) }
             }
         }
         _ => {
@@ -113,22 +125,53 @@ priv fn Game.attack(mut g: Game, mut b: Guardian, cx: i64, cy: i64) {
     }
 }
 
-priv fn Game.step_motes(mut g: Game) {
+pub fn Game.step_motes(mut g: Game) {
     let lit = g.flaring()
     let reach = g.flare_reach() * SUB
     let kept: Vec<Mote> = []
     let struck: Option<Mote> = .None
-    for m in g.motes {
-        let n = Mote { x: m.x + m.dx, y: m.y + m.dy, dx: m.dx, dy: m.dy, left: m.left - 1 }
+    for k in 0..g.motes.len() {
+        let n = g.motes[k]
+        n.x += n.dx
+        n.y += n.dy
+        n.left -= 1
         let ax = g.x - n.x
         let ay = g.y - 5 * SUB - n.y
-        if n.left == 0 || (lit && ax * ax + ay * ay < reach * reach) { continue }
-        if !g.world.walkable(n.x / (TILE * SUB), n.y / (TILE * SUB)) { continue }
+        if n.left == 0 || (lit && !n.ours && ax * ax + ay * ay < reach * reach) { continue }
+        let tile = Spot { x: n.x / (TILE * SUB), y: n.y / (TILE * SUB) }
+        // Pebbles skip over water; sparks do not cross it.
+        if !g.world.walkable(tile.x, tile.y) && !(n.pebble && g.world.is_water(tile.x, tile.y)) { continue }
+        if n.ours {
+            if !g.lands(n) { kept.push(n) }
+            continue
+        }
         if g.safe == 0 && ax * ax < 96 * 96 && ay * ay < 112 * 112 { struck = .Some(n); continue }
         kept.push(n)
     }
     g.motes = move kept
     if struck is .Some(m) { g.hurt(m.dx * 20, m.dy * 20) }
+}
+
+/// Whether something the hero sent hits a foe, and what it does.
+priv fn Game.lands(mut g: Game, m: Mote) -> bool {
+    for i in 0..g.husks.len() {
+        let h = g.husks[i]
+        let ax = h.x - m.x
+        let ay = h.y - 8 * SUB - m.y
+        if h.fallen || ax * ax > 160 * 160 || ay * ay > 176 * 176 { continue }
+        g.wound(i, if m.pebble { 1 } else { 2 }, false)
+        return true
+    }
+    if g.guardian is .Some(b) {
+        let ax = b.x - m.x
+        let ay = b.y - 10 * SUB - m.y
+        if ax * ax < 192 * 192 && ay * ay < 208 * 208 {
+            // Its own sparks wear it out; a pebble only annoys it.
+            if !m.pebble && b.mood == .Attack { b.age += 40; g.guardian = .Some(b); g.cue(.Hit); g.shake = 5 } else { g.jar() }
+            return true
+        }
+    }
+    false
 }
 
 priv fn Game.wake_guardian(mut g: Game) {
@@ -145,8 +188,6 @@ priv fn Game.wake_guardian(mut g: Game) {
 }
 
 pub fn Game.step_guardian(mut g: Game) {
-    g.step_motes()
-    if g.mode != .Play { return }
     let .Some(b) = g.guardian else { g.wake_guardian(); return }
     let shrine = g.world.relics[b.which]
     let (cx, cy) = center(shrine)

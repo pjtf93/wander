@@ -221,9 +221,10 @@ priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
             if f.y / SUB / TILE != ty { continue }
             s.fox(f, f.x / SUB - camx, f.y / SUB - camy, g.ticks)
         }
+        for d in g.drops { if d.y / SUB / TILE == ty { s.drop(d, d.x / SUB - camx, d.y / SUB - camy, g.ticks) } }
         for h in g.husks {
             if h.y / SUB / TILE != ty { continue }
-            s.husk(h, g.world.season(), h.x / SUB - camx, h.y / SUB - camy, g.ticks)
+            s.foe(h, g.world.season(), h.x / SUB - camx, h.y / SUB - camy, g.ticks)
         }
         if g.guardian is .Some(b) {
             if b.y / SUB / TILE == ty { s.guardian(b, b.x / SUB - camx, b.y / SUB - camy, g.ticks) }
@@ -298,6 +299,8 @@ priv fn Screen.hud(mut s: Screen, g: Game) {
     let ready = ((rest - g.flare_wait) * 18 / rest).to_i64()
     s.fill(lamp + 7, 19, 20, 4, wander.art.INK)
     s.purse(g, 4, 27)
+    s.fill(41, 25, 13, 13, wander.art.INK)
+    s.weapon_icon(g.weapon, 43, 27)
     s.fill(lamp + 8, 20, ready, 2, if g.flare_wait == 0 { wander.art.GOLD } else { wander.art.RUST })
     let t = g.tile()
     s.frame(VIEW_W - 41, 4, 37, 29)
@@ -355,11 +358,11 @@ priv fn Screen.purse(mut s: Screen, g: Game, x: i64, y: i64) {
 
 /// Oto's wares, with the cursor, the purse and what he has to say about it.
 priv fn Screen.shop(mut s: Screen, g: Game) {
-    s.frame(24, 26, 192, 108)
-    s.text(32, 32, "OTO'S WARES", wander.art.GOLD)
-    s.purse(g, 176, 31)
+    s.frame(24, 10, 192, 136)
+    s.text(32, 16, "OTO'S WARES", wander.art.GOLD)
+    s.purse(g, 176, 15)
     for i in 0..(WARES + 1) {
-        let y = 47 + i.to_i64() * 12
+        let y = 31 + i.to_i64() * 12
         let chosen = i == g.cursor
         if chosen { s.fill(29, y - 2, 182, 11, wander.art.NIGHT); s.fill(31, y + 1, 3, 3, wander.art.TEAL) }
         if i == WARES { s.text(38, y, "LEAVE", if chosen { wander.art.WHITE } else { wander.art.STONE }); continue }
@@ -368,10 +371,10 @@ priv fn Screen.shop(mut s: Screen, g: Game) {
         let cost = "${price(i)}"
         s.text(206 - cost.len().to_i64() * 6, y, cost, if can { wander.art.GOLD } else { wander.art.GREY })
     }
-    s.fill(29, 109, 182, 1, wander.art.SLATE)
+    s.fill(29, 117, 182, 1, wander.art.SLATE)
     let hint = if g.cursor < WARES { WARE_NOTES[g.cursor].clone() } else { "UP AND DOWN, THEN SPACE" }
-    s.text(32, 113, hint, wander.art.ICE)
-    s.text(32, 123, g.shop_note, wander.art.TEAL)
+    s.text(32, 122, hint, wander.art.ICE)
+    s.text(32, 133, g.shop_note, wander.art.TEAL)
 }
 
 priv fn two_digits(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
@@ -436,7 +439,8 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
     }
     if g.mode == .Journal { s.journal(g); return }
     let limit = SIZE * TILE
-    let camx = std.num.clamp((g.x + g.lean_x) / SUB - VIEW_W / 2, 0, limit - VIEW_W)
+    let jolt: i64 = if g.shake == 0 || g.mode != .Play { 0 } else if g.shake % 4 < 2 { 1 } else { -1 }
+    let camx = std.num.clamp((g.x + g.lean_x) / SUB - VIEW_W / 2 + jolt, 0, limit - VIEW_W)
     // The banners cover the top, so the camp sits a little lower under them.
     let lower: i64 = if g.mode is .Title | .Won { 15 } else { 0 }
     let camy = std.num.clamp((g.y + g.lean_y) / SUB - VIEW_H / 2 - lower, 0, limit - VIEW_H)
@@ -448,8 +452,12 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
     if !g.below { s.litter(g, camx, camy) }
     s.elements(g, camx, camy)
     s.fog(g, camx, camy)
-    if g.guardian is .Some(b) {
-        for m in g.motes { s.leafy(wander.art.MOTE, m.x / SUB - camx - 3, m.y / SUB - camy - 3, false, wander.art.GUARDIAN_RAMPS[b.which % 5]) }
+    let leaves = look(g.world.season()).husk
+    for p in g.puffs { s.puff(p, p.x / SUB - camx, p.y / SUB - camy, leaves) }
+    for m in g.motes {
+        let x = m.x / SUB - camx
+        let y = m.y / SUB - camy
+        if m.pebble { s.fill(x - 2, y - 2, 4, 4, wander.art.NIGHT); s.fill(x - 1, y - 1, 2, 2, wander.art.STONE) } else { s.leafy(wander.art.MOTE, x - 3, y - 3, false, m.ramp) }
     }
     if g.flaring() { s.flash(g.x / SUB - camx, g.y / SUB - camy - 6, g.lantern_rest() - g.flare_wait, g.flare_reach()) }
     s.dusk(g, camx, camy)
@@ -457,7 +465,7 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
     match g.mode {
         .Title => {
             s.banner("WANDER", wander.art.GOLD)
-            s.text_mid(118, "ARROWS OR WASD: WALK   M: MAP", wander.art.WHITE)
+            s.text_mid(118, "ARROWS: WALK   X: HIT   C: ROLL", wander.art.WHITE)
             if g.returning {
                 s.text_mid(136, "SPACE: CONTINUE   N: NEW GAME", wander.art.TEAL)
             } else if (g.ticks / 30) % 2 == 0 {

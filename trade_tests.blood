@@ -70,6 +70,12 @@ test "Oto sells for acorns, and only once where once is enough" {
     assert g.acorns == 15 && g.explored() >= before
     g.choose(true)
     g.confirm()
+    assert g.sling && g.weapon == wander.SLING && g.acorns == 5
+    g.choose(true)
+    g.confirm()
+    assert !g.hammer && g.acorns == 5
+    g.choose(true)
+    g.confirm()
     assert g.mode == .Play
 }
 

@@ -1,0 +1,261 @@
+namespace wander.combat_tests
+
+/// A hero on open ground with one foe `dx` pixels to the right, both far from camp.
+priv fn facing(kind: wander.Kind, dx: i64) -> wander.Game {
+    let g = wander.Game.new(7)
+    g.confirm()
+    g.skip_talk()
+    g.foxes = []
+    g.clock = 100
+    // The widest open row on the island.
+    let spot = g.world.spawn
+    for y in 10i64..118 {
+        for x in 10i64..110 {
+            let open = true
+            for k in -4i64..9 { for r in -2i64..3 { if !g.world.walkable(x + k, y + r) { open = false } } }
+            if open && wander.distance2(wander.Spot { x, y }, g.world.spawn) > 200 { spot = wander.Spot { x, y } }
+        }
+    }
+    assert spot != g.world.spawn
+    for i in 0..g.found.len() { g.found[i] = true }
+    let (x, y) = wander.center(spot)
+    g.x = x
+    g.y = y
+    g.facing = .Right
+    let hx = x + dx * wander.SUB
+    g.husks = [wander.Husk { x: hx, y, kind, hp: wander.toughness(kind), homex: hx, homey: y }]
+    g.step()
+    g.cues.clear()
+    g
+}
+
+priv fn swing(mut g: wander.Game) {
+    g.strike()
+    for _ in 0..60 { g.safe = 10; g.step(); if g.swing == 0 { break } }
+}
+
+test "two blows of the staff let a husk go, and it returns next morning" {
+    let g = facing(.Husk, 18)
+    swing(mut g)
+    assert !g.husks[0].fallen && g.husks[0].hp == 1
+    g.husks[0].x = g.x + 18 * wander.SUB
+    g.husks[0].reel = 0
+    swing(mut g)
+    assert g.husks[0].fallen && g.freed == 1
+    let (x, y) = wander.center(g.world.spawn)
+    g.x = x
+    g.y = y
+    g.new_day()
+    assert !g.husks[0].fallen && g.husks[0].hp == 2
+}
+
+test "a swing only reaches what is in front" {
+    let g = facing(.Husk, 18)
+    g.facing = .Left
+    swing(mut g)
+    assert g.husks[0].hp == 2
+}
+
+test "a sleeping foe takes double" {
+    let g = facing(.Husk, 18)
+    g.husks[0].asleep = 200
+    swing(mut g)
+    assert g.husks[0].fallen
+}
+
+test "the third blow of a combo is heavy" {
+    let g = facing(.Husk, 100)
+    g.husks = []
+    swing(mut g)
+    assert g.combo == 0
+    swing(mut g)
+    assert g.combo == 1
+    swing(mut g)
+    assert g.combo == 2
+    for _ in 0..40 { g.step() }
+    swing(mut g)
+    assert g.combo == 0
+}
+
+test "a warden's shield stops the staff in front, but not from behind, dazzled or against the hammer" {
+    let front = facing(.Warden, 20)
+    front.husks[0].facex = -10
+    front.husks[0].facey = 0
+    swing(mut front)
+    assert front.husks[0].hp == 5
+    let back = facing(.Warden, 20)
+    back.husks[0].facex = 10
+    back.husks[0].facey = 0
+    back.husks[0].age = 1
+    swing(mut back)
+    assert back.husks[0].hp < 5
+    let lit = facing(.Warden, 20)
+    lit.flare()
+    lit.safe = 10
+    lit.step()
+    assert lit.husks[0].asleep == 0 && !lit.husks[0].shielded()
+    swing(mut lit)
+    assert lit.husks[0].hp < 5
+    let heavy = facing(.Warden, 20)
+    heavy.hammer = true
+    heavy.weapon = wander.HAMMER
+    swing(mut heavy)
+    assert heavy.husks[0].hp <= 2 && !heavy.husks[0].shielded()
+}
+
+test "a stag's charge hurts whoever stands still and misses whoever rolls" {
+    let still = facing(.Stag, 70)
+    for _ in 0..90 { still.step() }
+    assert still.hearts == 2
+    let quick = facing(.Stag, 70)
+    let rolled = false
+    for _ in 0..90 {
+        if quick.husks[0].act == .Rush && !rolled {
+            rolled = true
+            quick.held = wander.Held { down: true }
+            quick.dodge()
+            quick.held = wander.Held {}
+        }
+        quick.step()
+        if quick.husks[0].act == .Dazed { break }
+    }
+    assert rolled && quick.hearts == 3
+    assert quick.husks[0].act == .Dazed
+}
+
+test "a mourner's spark can be knocked back at it" {
+    let g = facing(.Mourner, 60)
+    g.husks[0].age = 200
+    let done = false
+    for _ in 0..200 {
+        for m in g.motes {
+            if !m.ours && m.x - g.x < 24 * wander.SUB && g.swing == 0 { g.strike() }
+        }
+        g.step()
+        if g.husks[0].hp < 4 { done = true; break }
+    }
+    assert done && g.hearts == 3
+}
+
+test "rolling cannot hurt, cannot be repeated at once, and does not cross walls or water" {
+    let g = facing(.Husk, 12)
+    g.held = wander.Held { right: true }
+    g.dodge()
+    assert g.roll > 0
+    g.held = wander.Held {}
+    let x = g.x
+    for _ in 0..14 { g.step() }
+    assert g.hearts == 3 && g.x - x > 30 * wander.SUB
+    g.dodge()
+    assert g.roll == 0
+    for _ in 0..600 {
+        g.husks = []
+        g.held = wander.Held { up: true, left: true }
+        g.dodge()
+        g.step()
+        g.skip_talk()
+        assert g.can_stand(g.x, g.y)
+    }
+}
+
+test "the sling hits from afar" {
+    let g = facing(.Mourner, 80)
+    g.sling = true
+    g.weapon = wander.SLING
+    g.strike()
+    for _ in 0..40 { g.safe = 10; g.step() }
+    assert g.husks[0].hp == 3
+}
+
+test "a light blow does not stop a charge, a heavy one does" {
+    for heavy in [false, true] {
+        let g = facing(.Stag, 18)
+        g.husks[0].act = .Windup
+        g.husks[0].age = 1
+        if heavy { g.hammer = true; g.weapon = wander.HAMMER }
+        g.wound(0, 1, heavy)
+        assert (g.husks[0].act == .Windup) != heavy
+    }
+}
+
+test "weapons swap only among those owned, and are kept" {
+    let g = facing(.Husk, 100)
+    g.swap_weapon()
+    assert g.weapon == wander.STAFF
+    g.hammer = true
+    g.swap_weapon()
+    assert g.weapon == wander.HAMMER
+    g.freed = 4
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert b.weapon == wander.HAMMER && b.hammer && !b.sling && b.freed == 4
+    g.mode = .Won
+    g.confirm()
+    assert g.hammer && g.weapon == wander.HAMMER && g.freed == 4
+}
+
+test "blows cannot beat a guardian, only keep a tired one down" {
+    let g = wander.Game.new(7)
+    g.confirm()
+    g.skip_talk()
+    g.husks = []
+    let (x, y) = wander.center(g.world.relics[0])
+    g.x = x
+    g.y = y
+    g.step()
+    let n: u64 = 0
+    while n < 900 {
+        g.safe = 10
+        g.strike()
+        g.step()
+        n += 1
+    }
+    assert !g.calm[0] && g.soothed[0] == 0
+}
+
+test "later islands have tougher company, and the first is mostly plain husks" {
+    let hard: [u64; 5] = [0, 0, 0, 0, 0]
+    for seed in 1u64..30 {
+        let w = wander.World.generate(seed)
+        let open = w.reachable(w.spawn)
+        for tier in 0u64..5 {
+            let husks = wander.place_husks(w, open)
+            wander.outfit(mut husks, seed, tier)
+            for h in husks { if h.kind != .Husk { hard[tier] += 1 } }
+        }
+    }
+    for t in 1u64..5 { assert hard[t] > hard[t - 1] }
+    assert hard[0] * 100 / (29 * 14) < 40
+}
+
+test "drops are picked up, and hearts only when needed" {
+    let g = facing(.Husk, 100)
+    g.husks = []
+    g.drops = [wander.Drop { x: g.x, y: g.y, heart: true }, wander.Drop { x: g.x, y: g.y, heart: false }]
+    let had = g.acorns
+    g.step()
+    assert g.acorns == had + 1 && g.drops.len() == 1
+    g.hearts = 1
+    g.step()
+    assert g.hearts == 2 && g.drops.len() == 0
+}
+
+test "every foe draws in every state" {
+    let s = wander.Screen.new()
+    let kinds: [wander.Kind; 4] = [.Husk, .Stag, .Mourner, .Warden]
+    let acts: [wander.Act; 4] = [.Roam, .Windup, .Rush, .Dazed]
+    for k in kinds {
+        for a in acts {
+            for w in 0u64..3 {
+                let g = facing(k, 24)
+                g.husks[0].act = a
+                g.husks[0].facex = if w == 0 { -9 } else { 9 }
+                g.husks[0].facey = if w == 1 { -20 } else { 0 }
+                g.weapon = w
+                g.swing = 10
+                g.clock = if w == 2 { wander.NIGHT + 5 } else { 100 }
+                s.draw(g)
+                for p in s.px { assert p.to_u64() < wander.art.PALETTE.len() }
+            }
+        }
+    }
+}

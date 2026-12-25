@@ -1,0 +1,373 @@
+/// Fighting back: three weapons, a dodge roll, and what happens when a blow lands. A husk is a day that never
+/// ended, so beating one lets it go: it turns to leaves, and is back the next morning.
+namespace wander
+
+pub const STAFF: u64 = 0
+pub const SLING: u64 = 1
+pub const HAMMER: u64 = 2
+pub const WEAPON_NAMES: [str; 3] = ["STAFF", "SLING", "BELL HAMMER"]
+
+/// How long each weapon takes, and the ticks of it in which it strikes.
+const SWING: [u64; 3] = [17, 24, 40]
+const HIT_FROM: [u64; 3] = [3, 6, 20]
+const HIT_TO: [u64; 3] = [9, 6, 20]
+/// Another swing within this many ticks continues the combo.
+const COMBO_GAP: u64 = 26
+pub const ROLL: u64 = 14
+pub const ROLL_WAIT: u64 = 44
+const ROLL_STEP: i64 = 50
+pub const HAMMER_REACH: i64 = 30
+const DROP_LASTS: u64 = 1200
+
+@derive(Copy)
+pub struct Drop { pub x: i64, pub y: i64, pub heart: bool, pub left: u64 = DROP_LASTS }
+
+/// A burst of leaves where something fell or was hit.
+@derive(Copy)
+pub struct Puff { pub x: i64, pub y: i64, pub age: u64 = 0, pub big: bool = false }
+
+pub fn Game.has_weapon(g: Game, w: u64) -> bool { match w { 0 => true, 1 => g.sling, 2 => g.hammer, _ => false } }
+
+/// The next weapon the hero owns.
+pub fn Game.swap_weapon(mut g: Game) {
+    if g.mode != .Play || g.swing > 0 { return }
+    let was = g.weapon
+    g.weapon = (g.weapon + 1) % 3
+    while !g.has_weapon(g.weapon) { g.weapon = (g.weapon + 1) % 3 }
+    if g.weapon != was { g.cue(.Cursor); g.combo = 0; g.save_due = true }
+}
+
+/// Swings, or remembers to as soon as the current swing or roll is over.
+pub fn Game.strike(mut g: Game) {
+    if g.mode != .Play { return }
+    if g.swing > 0 || g.roll > 0 { g.queued = true; return }
+    g.combo = if g.weapon == STAFF && g.combo_left > 0 { (g.combo + 1) % 3 } else { 0 }
+    g.swing = SWING[g.weapon]
+    g.combo_left = 0
+    g.cue(if g.weapon == HAMMER { Cue.Heave } else { Cue.Swish })
+}
+
+/// Tumbles the way the hero is heading. Nothing can hurt him until he is up again.
+pub fn Game.dodge(mut g: Game) {
+    if g.mode != .Play || g.roll > 0 || g.roll_wait > 0 || g.afloat() || (g.weapon == HAMMER && g.swing > 0) { return }
+    let h = g.held
+    let dx: i64 = (if h.right { 1i64 } else { 0 }) - (if h.left { 1i64 } else { 0 })
+    let dy: i64 = (if h.down { 1i64 } else { 0 }) - (if h.up { 1i64 } else { 0 })
+    if dx == 0 && dy == 0 {
+        match g.facing {
+            .Right => { dx = 1 }
+            .Left => { dx = -1 }
+            .Up => { dy = -1 }
+            .Down => { dy = 1 }
+        }
+    }
+    let step = if dx != 0 && dy != 0 { ROLL_STEP * 7 / 10 } else { ROLL_STEP }
+    g.rollx = dx * step
+    g.rolly = dy * step
+    g.roll = ROLL
+    g.roll_wait = ROLL_WAIT
+    g.swing = 0
+    g.safe = std.num.max(g.safe, ROLL + 3)
+    g.cue(.Roll)
+}
+
+pub fn Game.tumble(mut g: Game) {
+    g.roll -= 1
+    g.walking = false
+    if g.can_stand(g.x + g.rollx, g.y) { g.x += g.rollx }
+    if g.can_stand(g.x, g.y + g.rolly) { g.y += g.rolly }
+    g.reveal()
+}
+
+/// Which way the hero faces, in 256ths of a turn: right, down, left, up.
+pub fn Game.bearing(g: Game) -> u64 { match g.facing { .Right => 0, .Down => 64, .Left => 128, .Up => 192 } }
+
+/// Ticks since the current swing began.
+pub fn Game.swing_age(g: Game) -> u64 { if g.swing == 0 { 0 } else { SWING[g.weapon] - g.swing } }
+
+pub fn Game.step_arms(mut g: Game) {
+    if g.roll_wait > 0 { g.roll_wait -= 1 }
+    if g.combo_left > 0 { g.combo_left -= 1 }
+    if g.shake > 0 { g.shake -= 1 }
+    g.step_litter()
+    if g.swing == 0 {
+        if g.queued && g.roll == 0 { g.queued = false; g.strike() }
+        return
+    }
+    let age = g.swing_age()
+    if age >= HIT_FROM[g.weapon] && age <= HIT_TO[g.weapon] {
+        match g.weapon { 0 => g.sweep(), 1 => g.sling_pebble(), _ => g.slam() }
+    }
+    g.swing -= 1
+    if g.swing == 0 { g.combo_left = COMBO_GAP }
+}
+
+/// The staff: an arc in front. The third blow of a combo is a heavy one.
+priv fn Game.sweep(mut g: Game) {
+    let turn = g.bearing()
+    let fx = wave(turn + 64)
+    let fy = wave(turn)
+    let power: u64 = if g.combo == 2 { 2 } else { 1 }
+    for i in 0..g.husks.len() {
+        let h = g.husks[i]
+        let ax = (h.x - g.x) / SUB
+        let ay = (h.y - g.y) / SUB
+        let ahead = (ax * fx + ay * fy) / 64
+        let across = (ax * fy - ay * fx) / 64
+        if ahead > -5 && ahead < 28 && across < 20 && across > -20 { g.wound(i, power, false) }
+    }
+    if g.guardian is .Some(b) {
+        let ax = (b.x - g.x) / SUB
+        let ay = (b.y - 6 * SUB - g.y) / SUB
+        if ax * ax + ay * ay < 34 * 34 { g.jar() }
+    }
+    // Sparks caught by the staff fly back.
+    for i in 0..g.motes.len() {
+        let m = g.motes[i]
+        if m.ours { continue }
+        let ax = (m.x - g.x) / SUB
+        let ay = (m.y - g.y) / SUB + 6
+        let ahead = (ax * fx + ay * fy) / 64
+        if ax * ax + ay * ay < 28 * 28 && ahead > -4 {
+            m.dx = -m.dx * 2
+            m.dy = -m.dy * 2
+            m.ours = true
+            m.left = 60
+            g.motes[i] = m
+            g.cue(.Clang)
+            g.freeze = 2
+        }
+    }
+}
+
+/// The hammer: slow, but it hits all around and no shield stops it.
+priv fn Game.slam(mut g: Game) {
+    g.cue(.Thud)
+    g.shake = 12
+    for i in 0..g.husks.len() {
+        let h = g.husks[i]
+        let ax = (h.x - g.x) / SUB
+        let ay = (h.y - g.y) / SUB
+        if ax * ax + ay * ay < HAMMER_REACH * HAMMER_REACH { g.wound(i, 3, true) }
+    }
+    if g.guardian is .Some(b) {
+        let ax = (b.x - g.x) / SUB
+        let ay = (b.y - g.y) / SUB
+        if ax * ax + ay * ay < 38 * 38 { g.jar() }
+    }
+}
+
+/// The sling: a pebble at the nearest foe roughly ahead, or straight on.
+priv fn Game.sling_pebble(mut g: Game) {
+    let turn = g.bearing()
+    let fx = wave(turn + 64)
+    let fy = wave(turn)
+    let best: i64 = 120 * 120
+    let tx = fx
+    let ty = fy
+    let foes: Vec<Spot> = []
+    for h in g.husks { if !h.fallen { foes.push(Spot { x: h.x, y: h.y }) } }
+    if g.guardian is .Some(b) { foes.push(Spot { x: b.x, y: b.y }) }
+    for f in foes {
+        let ax = (f.x - g.x) / SUB
+        let ay = (f.y - g.y) / SUB
+        let d = ax * ax + ay * ay
+        if d < best && ax * fx + ay * fy > 0 { best = d; tx = ax; ty = ay }
+    }
+    // Scale to a steady speed without a square root.
+    let ax = if tx < 0 { -tx } else { tx }
+    let ay = if ty < 0 { -ty } else { ty }
+    let size = std.num.max(std.num.max(ax, ay) + std.num.min(ax, ay) * 3 / 8, 1)
+    g.motes.push(Mote { x: g.x, y: g.y - 6 * SUB, dx: tx * 52 / size, dy: ty * 52 / size, left: 42, ours: true, pebble: true })
+}
+
+/// A blow on a guardian. It cannot be beaten this way, but a tired one stays tired longer.
+pub fn Game.jar(mut g: Game) {
+    let .Some(b) = g.guardian else { return }
+    if g.jarred > 0 { return }
+    g.jarred = 14
+    if b.mood == .Tired {
+        b.age -= std.num.min(b.age, 25)
+        g.guardian = .Some(b)
+        g.cue(.Hit)
+        g.freeze = 2
+    } else if b.mood != .Waking { g.cue(.Clang) }
+}
+
+/// Lands a blow of `power` on foe `i`. Heavy blows break through a shield.
+pub fn Game.wound(mut g: Game, i: u64, power: u64, heavy: bool) {
+    let h = g.husks[i]
+    if h.fallen || h.reel > 0 { return }
+    let ax = g.x - h.x
+    let ay = g.y - h.y
+    if h.shielded() && !heavy && ax * h.facex + ay * h.facey > 0 {
+        h.reel = 8
+        h.pushx = 0
+        h.pushy = 0
+        g.husks[i] = h
+        g.cue(.Clang)
+        g.shake = 3
+        if !g.told_shield { g.told_shield = true; g.say("ITS SHIELD HOLDS. GET BEHIND IT, OR USE LIGHT.") }
+        return
+    }
+    // Asleep or dazed, it cannot brace itself.
+    let caught = h.asleep > 0 || h.act == .Dazed
+    let harm = if caught { power * 2 } else { power }
+    let push: i64 = if heavy || power > 1 { 40 } else { 28 }
+    if h.kind == .Warden { push /= 2 }
+    h.reel = 14
+    h.asleep = 0
+    // Once a foe has begun an attack, only a heavy blow stops it.
+    if h.braced() && (heavy || power > 1) { h.act = .Roam; h.age = 0 }
+    if !h.braced() {
+        h.pushx = -sign(ax) * push
+        h.pushy = -sign(ay) * push
+    }
+    if heavy && h.kind == .Warden { h.open = 160 }
+    h.hp -= std.num.min(h.hp, harm)
+    g.freeze = if heavy { 5 } else { 3 }
+    g.shake = std.num.max(g.shake, 4)
+    g.cue(.Hit)
+    if h.hp == 0 {
+        h.fallen = true
+        g.puffs.push(Puff { x: h.x, y: h.y, big: true })
+        g.cue(.Leaves)
+        g.leave_something(h)
+        if g.freed == 0 { g.say("ONLY LEAVES. ONE LONG DAY IS OVER AT LAST.") }
+        g.freed += 1
+    } else {
+        g.puffs.push(Puff { x: h.x, y: h.y })
+    }
+    g.husks[i] = h
+}
+
+/// Tougher foes always leave something; a husk only sometimes. Hearts come when they are needed.
+priv fn Game.leave_something(mut g: Game, h: Husk) {
+    let r = hash((g.freed % 4096).to_i64(), 73, g.world.seed + g.total_ticks % 1024) % 100
+    let hurt = g.hearts < g.max_hearts
+    if hurt && r < 45 {
+        g.drops.push(Drop { x: h.x, y: h.y, heart: true })
+    } else if h.kind != .Husk || r < 60 {
+        g.drops.push(Drop { x: h.x, y: h.y, heart: false })
+    }
+}
+
+/// Ages the leaves and picks up what the hero walks over.
+priv fn Game.step_litter(mut g: Game) {
+    if g.jarred > 0 { g.jarred -= 1 }
+    if g.puffs.len() > 0 {
+        let live: Vec<Puff> = []
+        for p in g.puffs { if p.age < 30 { live.push(Puff { x: p.x, y: p.y, age: p.age + 1, big: p.big }) } }
+        g.puffs = move live
+    }
+    if g.drops.len() == 0 { return }
+    let left: Vec<Drop> = []
+    let acorns: u64 = 0
+    let hearts: u64 = 0
+    for d in g.drops {
+        let ax = g.x - d.x
+        let ay = g.y - d.y
+        let near = ax * ax + ay * ay < 13 * 13 * 256
+        if near && d.heart && g.hearts + hearts < g.max_hearts { hearts += 1; continue }
+        if near && !d.heart { acorns += 1; continue }
+        if d.left > 1 { left.push(Drop { x: d.x, y: d.y, heart: d.heart, left: d.left - 1 }) }
+    }
+    g.drops = move left
+    g.hearts += hearts
+    g.acorns += acorns
+    if acorns > 0 { g.cue(.Acorn) }
+    if hearts > 0 { g.cue(.Soothe) }
+}
+
+// Drawing
+
+/// A line of dots from (x, y) along `turn`, between two distances.
+priv fn Screen.ray(mut s: Screen, x: i64, y: i64, turn: u64, from: i64, to: i64, color: u8) {
+    for r in from..to { s.dot(x + wave(turn + 64) * r / 64, y + wave(turn) * r / 64, color) }
+}
+
+/// The weapon in motion, over or under the hero.
+pub fn Screen.arms(mut s: Screen, g: Game, px: i64, py: i64) {
+    if g.swing == 0 { return }
+    let age = g.swing_age()
+    let y = py - 6
+    let turn = g.bearing() + 256
+    if g.weapon == STAFF {
+        // Sweeps one way, then the other; the third goes nearly all the way round.
+        let wide: u64 = if g.combo == 2 { 100 } else { 60 }
+        let t = std.num.min(age * 100 / 10, 100)
+        let gone = t * wide * 2 / 100
+        let now = if g.combo == 1 { turn + wide - gone } else { turn - wide + gone }
+        if age < 12 {
+            for k in 0u64..12 {
+                let trail = k * 4
+                if trail > gone { break }
+                let a = if g.combo == 1 { now + trail } else { now - trail }
+                let far = 22 - k.to_i64() / 3
+                s.ray(px, y, a, far - 4 + k.to_i64() / 3, far, if k < 5 { wander.art.WHITE } else { wander.art.ICE })
+            }
+        }
+        s.ray(px, y, now, 5, 20, wander.art.BARK)
+        s.ray(px, y + 1, now, 5, 20, wander.art.DUNE)
+        return
+    }
+    if g.weapon == SLING {
+        if age < 6 {
+            s.ray(px, y, turn + 128 + age * 20, 3, 11, wander.art.DUNE)
+        } else if age < 12 {
+            s.ray(px, y, turn, 4, 12, wander.art.DUNE)
+        }
+        return
+    }
+    if age < 20 {
+        // Raised overhead, shaking a little before it falls.
+        let up = std.num.min(age.to_i64() * 2, 18)
+        let wobble: i64 = if age > 12 && age % 4 < 2 { 1 } else { 0 }
+        s.fill(px - 1 + wobble, y - up - 2, 2, 12, wander.art.BARK)
+        s.sprite(wander.art.HAMMER_HEAD, px - 7 + wobble, y - up - 11, false)
+        return
+    }
+    let r = HAMMER_REACH * std.num.min((age - 19).to_i64(), 8) / 8
+    for a in 0u64..64 {
+        if age < 30 {
+            s.dot(px + wave(a * 4 + 64) * r / 64, py + wave(a * 4) * r * 3 / 256, if a % 2 == 0 { wander.art.SPARK } else { wander.art.WHITE })
+            s.dot(px + wave(a * 4 + 64) * (r - 2) / 64, py + wave(a * 4) * (r - 2) * 3 / 256, wander.art.DUNE)
+        }
+    }
+    let hx = px + wave(turn + 64) * 12 / 64
+    let hy = py + wave(turn) * 8 / 64
+    s.sprite(wander.art.HAMMER_HEAD, hx - 7, hy - 7, false)
+}
+
+pub fn Screen.puff(mut s: Screen, p: Puff, x: i64, y: i64, ramp: u8) {
+    let count: u64 = if p.big { 16 } else { 6 }
+    let age = p.age.to_i64()
+    if !p.big && age > 14 { return }
+    for k in 0..count {
+        let h = hash(k.to_i64(), 79, 1500)
+        let turn = k * 256 / count + h % 20
+        let r = 3 + age * (6 + (h >> 8).to_i64() % 7) / 12
+        let fall = age * age / 60
+        let px = x + wave(turn + 64) * r / 64
+        let py = y - 8 + wave(turn) * r / 90 + fall
+        s.dot(px, py, ramp + 1)
+        s.dot(px + 1, py + (age / 4) % 2, ramp + 2)
+    }
+}
+
+pub fn Screen.drop(mut s: Screen, d: Drop, x: i64, y: i64, ticks: u64) {
+    // Blinks before it is gone.
+    if d.left < 180 && (d.left / 8) % 2 == 0 { return }
+    let bob = ((ticks / 14) % 2).to_i64()
+    s.shadow(x, y + 1, 4, 1)
+    if d.heart { s.sprite(wander.art.HEART, x - 3, y - 7 - bob, false) } else { s.sprite(wander.art.ACORN, x - 3, y - 8 - bob, false) }
+}
+
+/// The weapon in hand, for the display and the shop.
+pub fn Screen.weapon_icon(mut s: Screen, w: u64, x: i64, y: i64) {
+    match w {
+        0 => s.sprite(wander.art.ICON_STAFF, x, y, false),
+        1 => s.sprite(wander.art.ICON_SLING, x, y, false),
+        _ => s.sprite(wander.art.ICON_HAMMER, x, y, false),
+    }
+}

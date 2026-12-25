@@ -13,6 +13,10 @@ Humming stones point to the nearest relic, and somebody left a voice in them. Hu
 raise your lantern to put them to sleep, or run. Each shrine has a guardian with its own attack:
 dodge until it tires, then calm it with your light.
 
+Strike back with a staff, a sling or a bell hammer. Three blows in a row end in a heavy one, a sleeping foe takes
+double, and the staff can knock sparks back. Stags charge and must be dodged, mourners throw sparks, and wardens
+hide behind a shield: get behind it, dazzle it, or use the hammer. The further the story goes, the more of them.
+
 Acorns lie under the oaks. Oto the trader takes them for a raft, an extra heart, a brighter lantern or
 a rumour about a relic. With the raft you can sail to the islets, where someone hid pages of a diary. If you fall, Maren carries you back to camp with your
 relics safe.
@@ -35,12 +39,15 @@ to sleep until morning.
 | Arrows / WASD | walk |
 | M | island map (pauses), or leave the shop |
 | Space / Enter | talk, buy, raise the lantern, start |
+| X or K | strike |
+| C or L | roll; nothing can hurt you while rolling |
+| Q | next weapon |
 | N | new game, on the title screen |
 | J | journal of voices, pages and keepsakes |
 | V | music and sounds, sounds only, or silence |
 | Esc | close what is open, or quit |
 
-`world.blood` makes the island, `game.blood`, `husks.blood`, `guardians.blood`, `trade.blood`, `whitefox.blood` and `cave.blood` hold the rules, `story.blood`
+`world.blood` makes the island, `game.blood`, `husks.blood`, `foes.blood`, `combat.blood`, `guardians.blood`, `trade.blood`, `whitefox.blood` and `cave.blood` hold the rules, `story.blood`
 has every line of dialogue, `save.blood` reads and writes the save file, `render.blood`, `figures.blood`,
 `seasons.blood`, `weather.blood`, `daylight.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
 existing folder. `synth.blood` turns arithmetic into sound, `tunes.blood` holds the music and
