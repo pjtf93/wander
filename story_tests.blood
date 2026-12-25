@@ -26,6 +26,7 @@ test "every line of the story fits its box and the font" {
     }
     for n in 0u64..6 { fits_box(wander.keeper_lines(n)) }
     fits_box(wander.fallen())
+    fits_box(wander.bedtime())
     for l in wander.finale() { fits_box([l.text.clone()]) }
     for chapter in 0u64..5 {
         fits_box(wander.trader_lines(chapter, false))

@@ -5,12 +5,29 @@ pub const VIEW_W: i64 = 240
 pub const VIEW_H: i64 = 160
 pub const SCALE: u64 = 4
 
-pub struct Screen { pub px: Vec<u8> }
+pub struct Screen {
+    pub px: Vec<u8>
+    /// How lit each pixel is, up to `LEVELS`, or `PLAIN`.
+    pub light: Vec<u8>
+    /// The palette at every light level, one after another.
+    pub tints: Vec<u32>
+}
 
-pub fn Screen.new() -> Screen { Screen { px: [0u8 for _ in 0..(VIEW_W * VIEW_H).to_u64()] } }
+pub fn Screen.new() -> Screen {
+    let n = (VIEW_W * VIEW_H).to_u64()
+    let tints: Vec<u32> = []
+    mix_tints(0, mut tints)
+    Screen { px: [0u8 for _ in 0..n], light: [PLAIN for _ in 0..n], tints }
+}
+
+/// The finished colour of pixel `i`, as 0xRRGGBB.
+pub fn Screen.color(s: Screen, i: u64) -> u32 { s.tints[s.light[i].to_u64() * wander.art.PALETTE.len() + s.px[i].to_u64()] }
 
 pub fn Screen.dot(mut s: Screen, x: i64, y: i64, color: u8) {
-    if x >= 0 && y >= 0 && x < VIEW_W && y < VIEW_H { s.px[(y * VIEW_W + x).to_u64()] = color }
+    if x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H { return }
+    let i = (y * VIEW_W + x).to_u64()
+    s.px[i] = color
+    s.light[i] = PLAIN
 }
 
 pub fn Screen.fill(mut s: Screen, x: i64, y: i64, w: i64, h: i64, color: u8) {
@@ -277,6 +294,7 @@ priv fn Screen.hud(mut s: Screen, g: Game) {
     let t = g.tile()
     s.frame(VIEW_W - 41, 4, 37, 29)
     s.chart(g, VIEW_W - 41, 4, 37, 29, t.x - 18, t.y - 14)
+    s.sundial(g, VIEW_W - 41, 38)
     if g.message_left > 0 { s.message(g.message) }
 }
 
@@ -419,6 +437,7 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         for m in g.motes { s.leafy(wander.art.MOTE, m.x / SUB - camx - 3, m.y / SUB - camy - 3, false, wander.art.GUARDIAN_RAMPS[b.which % 5]) }
     }
     if g.flaring() { s.flash(g.x / SUB - camx, g.y / SUB - camy - 6, g.lantern_rest() - g.flare_wait) }
+    s.dusk(g, camx, camy)
     match g.mode {
         .Title => {
             s.banner("WANDER", wander.art.GOLD)
@@ -451,7 +470,7 @@ pub fn Screen.expand(s: Screen, mut out: Vec<u8>) {
     let stride = w * SCALE * 4
     for y in 0..VIEW_H.to_u64() {
         for x in 0..w {
-            let rgb = wander.art.PALETTE[s.px[y * w + x].to_u64()]
+            let rgb = s.color(y * w + x)
             let b = (rgb & 255).to_u8()
             let g = ((rgb >> 8) & 255).to_u8()
             let r = ((rgb >> 16) & 255).to_u8()

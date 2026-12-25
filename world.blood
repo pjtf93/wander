@@ -9,7 +9,7 @@ pub const STONES: u64 = 8
 pub enum Ground { Deep, Shallow, Sand, Grass, Forest, Desert, Snow, Rock, Ruin }
 
 @derive(Copy, Eq)
-pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed, Keeper, Trader, Chest, Oren }
+pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed, Keeper, Trader, Chest, Oren, Fire }
 
 @derive(Copy, Eq)
 pub enum Season { Summer, Autumn, Winter, Spring }
@@ -222,6 +222,7 @@ pub fn World.generate(seed: u64) -> World {
     stamp_floor(mut w, home, false)
     // Maren stands inside the floor's open ring, so she blocks nobody.
     w.props[at(home.x + 1, home.y - 1)] = .Keeper
+    w.props[at(home.x - 1, home.y + 1)] = .Fire
 
     let open = w.reachable(home)
     let used: Vec<Spot> = [home]

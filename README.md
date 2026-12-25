@@ -20,6 +20,9 @@ relics safe.
 Each island is stuck in one season, and mending it leads to the next. The story starts in summer and ends
 in spring, four islands later; after that you can keep wandering. In winter you can walk on frozen shallows.
 
+A day lasts four minutes. After dark husks see further and move faster, but acorns glimmer; sit with Maren
+to sleep until morning.
+
 | Key | Does |
 |---|---|
 | Arrows / WASD | walk |
@@ -31,6 +34,6 @@ in spring, four islands later; after that you can keep wandering. In winter you 
 
 `world.blood` makes the island, `game.blood`, `husks.blood`, `guardians.blood` and `trade.blood` hold the rules, `story.blood`
 has every line of dialogue, `save.blood` reads and writes the save file, `render.blood`, `figures.blood`,
-`seasons.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
+`seasons.blood`, `daylight.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
 existing folder. `synth.blood` turns arithmetic into sound, `tunes.blood` holds the music and
 effects, and `speaker.blood` plays them through OpenAL. Tests: `blood test`.

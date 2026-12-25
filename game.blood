@@ -83,6 +83,10 @@ pub struct Game {
     pub cues: Vec<Cue> = []
     /// 0 plays everything, 1 only effects, 2 nothing.
     pub quiet: u64 = 0
+    /// Ticks since morning; see `DAY`.
+    pub clock: u64 = 0
+    /// Set while Maren talks the hero to sleep.
+    pub drowsy: bool = false
 }
 
 pub const RELIC_NAMES: [str; 5] = ["THE SUN SEAL", "THE MOON HOOK", "THE FIRST SEED", "THE TIDE BELL", "THE LAST EMBER"]
@@ -311,6 +315,7 @@ pub fn Game.step(mut g: Game) {
     if g.mode != .Play { return }
     g.play_ticks += 1
     g.total_ticks += 1
+    g.pass_time()
     if g.play_ticks % 600 == 0 { g.save_due = true }
     if g.message_left > 0 { g.message_left -= 1 }
     g.walk()
@@ -358,6 +363,7 @@ pub fn Game.confirm(mut g: Game) {
                 g.cue(.Page)
             } else {
                 g.mode = g.after_talk
+                if g.drowsy { g.sleep_till_dawn(); g.drowsy = false }
                 g.ended_at = g.ticks
                 if g.mode is .Won | .Ending { g.cue(.Gate) }
             }
@@ -384,6 +390,10 @@ pub fn Game.confirm(mut g: Game) {
                 g.save_due = true
                 g.hearts = g.max_hearts
                 let lines = keeper_lines(g.found_count())
+                if g.is_dark() {
+                    g.drowsy = true
+                    lines = bedtime()
+                }
                 g.open_talk(.Maren, move lines, .Play)
             } else if distance2(g.tile(), g.world.trader) <= 2 {
                 g.cursor = 0

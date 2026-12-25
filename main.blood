@@ -243,6 +243,23 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
     for i in 0..app.game.seen.len() { app.game.seen[i] = true }
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/island.png") && ok
     app.game.toggle_map()
+    // The same places as the day goes by. One relic short, so that stepping into camp does not win.
+    app.game.found[0] = false
+    let hours: [u64; 4] = [DUSK + 600, NIGHT, NIGHT + 600, DAWN + 600]
+    for i in 0..4 {
+        app.game.clock = hours[i]
+        let s = app.game.world.stones[i]
+        app.game.warp(if i == 1 { Spot { x: app.game.world.spawn.x, y: app.game.world.spawn.y + 1 } } else { Spot { x: s.x + 1, y: s.y + 1 } })
+        app.game.skip_talk()
+        ok = shot(mut sh, app, mut screen, mut pixels, "$dir/hour$i.png") && ok
+    }
+    let dark = app.game.husks[3]
+    app.game.clock = NIGHT + 900
+    app.game.warp(Spot { x: dark.x / (TILE * SUB) + 4, y: dark.y / (TILE * SUB) })
+    app.game.skip_talk()
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/dark.png") && ok
+    app.game.found[0] = true
+    app.game.clock = 0
     let home = app.game.world.spawn
     app.game.warp(home)
     app.game.skip_talk()

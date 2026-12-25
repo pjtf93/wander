@@ -52,6 +52,7 @@ pub fn Game.step_husks(mut g: Game) {
     if g.safe > 0 { g.safe -= 1 }
     let lit = g.flaring()
     let hidden = peaceful(g.world, g.x, g.y)
+    let night = g.is_night()
     for i in 0..g.husks.len() {
         let h = g.husks[i]
         let ax = g.x - h.x
@@ -68,13 +69,14 @@ pub fn Game.step_husks(mut g: Game) {
             g.husks[i] = h
             continue
         }
-        let range = if h.chasing { FORGET } else { NOTICE }
+        let range = if h.chasing { FORGET } else if night { NOTICE * 4 / 3 } else { NOTICE }
         let was = h.chasing
         h.chasing = !hidden && d2 < range * range
         if h.chasing && !was { g.cue(.Notice) }
         if h.chasing {
             // Slower than a walking hero, so running away always works.
-            let speed: i64 = if sign(ax) != 0 && sign(ay) != 0 { 9 } else { 13 }
+            let bold: i64 = if night { 2 } else { 0 }
+            let speed: i64 = bold + (if sign(ax) != 0 && sign(ay) != 0 { 9i64 } else { 13 })
             h.dx = sign(ax) * speed
             h.dy = sign(ay) * speed
         } else if (g.ticks + i * 53) % 120 == 0 {
@@ -113,6 +115,7 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
     g.y = y
     g.facing = .Down
     g.hearts = g.max_hearts
+    g.sleep_till_dawn()
     g.guardian = .None
     g.motes = []
     g.lean_x = 0

@@ -1,0 +1,171 @@
+/// The turning day: its clock, the colour of the sky, and the lights that push back the dark.
+namespace wander
+
+/// One day is four minutes. It starts in the morning.
+pub const DAY: u64 = 14_400
+pub const DUSK: u64 = 7_800
+pub const NIGHT: u64 = 9_000
+pub const DAWN: u64 = 13_200
+
+/// Steps between unlit and fully lit.
+pub const LEVELS: u64 = 8
+/// Pixels that ignore the time of day, such as text.
+pub const PLAIN: u8 = 8
+
+pub fn Game.is_night(g: Game) -> bool { g.clock >= NIGHT && g.clock < DAWN }
+
+/// From the middle of dusk to the middle of dawn, for music and crickets.
+pub fn Game.is_dark(g: Game) -> bool { g.clock >= (DUSK + NIGHT) / 2 && g.clock < (DAWN + DAY) / 2 }
+
+priv fn blend(a: [i64; 3], b: [i64; 3], at: u64, span: u64) -> [i64; 3] {
+    let t = at.to_i64()
+    let n = span.to_i64()
+    [a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n, a[2] + (b[2] - a[2]) * t / n]
+}
+
+/// How much red, green and blue daylight lets through, each out of 256.
+pub fn sky(clock: u64) -> [i64; 3] {
+    let day: [i64; 3] = [256, 256, 256]
+    let sunset: [i64; 3] = [250, 176, 138]
+    let night: [i64; 3] = [66, 80, 146]
+    let sunrise: [i64; 3] = [232, 184, 196]
+    let half = (NIGHT - DUSK) / 2
+    if clock < DUSK || clock >= DAY { return day }
+    if clock < DUSK + half { return blend(day, sunset, clock - DUSK, half) }
+    if clock < NIGHT { return blend(sunset, night, clock - DUSK - half, half) }
+    if clock < DAWN { return night }
+    if clock < DAWN + half { return blend(night, sunrise, clock - DAWN, half) }
+    blend(sunrise, day, clock - DAWN - half, half)
+}
+
+/// Fills `out` with the palette at every light level, then once untouched for `PLAIN`.
+pub fn mix_tints(clock: u64, mut out: Vec<u32>) {
+    let dim = sky(clock)
+    let lamp: [i64; 3] = [256, 238, 200]
+    let n = wander.art.PALETTE.len()
+    out.clear()
+    for level in 0..LEVELS {
+        for i in 0..n {
+            let rgb = wander.art.PALETTE[i]
+            let mixed: u32 = 0
+            for c in 0..3 {
+                // A lamp never makes daylight darker.
+                let full = std.num.max(lamp[c], dim[c])
+                let part = dim[c] + (full - dim[c]) * level.to_i64() / (LEVELS - 1).to_i64()
+                let value = ((rgb >> (16 - c.to_u32() * 8)) & 255).to_i64()
+                mixed = mixed * 256 + (value * part / 256).to_u32()
+            }
+            out.push(mixed)
+        }
+    }
+    for i in 0..n { out.push(wander.art.PALETTE[i]) }
+}
+
+const BAYER: [i64; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+/// Brightens a dithered disc. Where lights overlap the brighter one wins.
+priv fn Screen.glow(mut s: Screen, cx: i64, cy: i64, r: i64) {
+    let r2 = r * r
+    for y in std.num.max(cy - r, 0)..std.num.min(cy + r + 1, VIEW_H) {
+        for x in std.num.max(cx - r, 0)..std.num.min(cx + r + 1, VIEW_W) {
+            let d = (x - cx) * (x - cx) + (y - cy) * (y - cy)
+            if d >= r2 { continue }
+            // Steep at the rim, flat in the middle.
+            let shine = (r2 - d) * 180 / r2 + BAYER[((y % 4) * 4 + x % 4).to_u64()]
+            let level = std.num.min(shine / 16, 7).to_u8()
+            let i = (y * VIEW_W + x).to_u64()
+            if level > s.light[i] { s.light[i] = level }
+        }
+    }
+}
+
+priv fn Screen.glow_at(mut s: Screen, c: Spot, camx: i64, camy: i64, r: i64) {
+    let x = c.x * TILE + 8 - camx
+    let y = c.y * TILE + 8 - camy
+    if x > -r && y > -r && x < VIEW_W + r && y < VIEW_H + r { s.glow(x, y, r) }
+}
+
+/// Puts the drawn world under the sky of this hour. Anything drawn afterwards stays `PLAIN`.
+pub fn Screen.dusk(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    if g.clock < DUSK { return }
+    mix_tints(g.clock, mut s.tints)
+    for i in 0..s.light.len() { s.light[i] = 0 }
+    let flicker = wave(g.ticks * 5) / 32
+    let hx = g.x / SUB - camx
+    let hy = g.y / SUB - camy - 6
+    s.glow(hx, hy, 58 + flicker)
+    if g.flaring() { s.glow(hx, hy, 70 + (g.lantern_rest() - g.flare_wait).to_i64() * 3) }
+    let home = g.world.spawn
+    s.glow_at(Spot { x: home.x - 1, y: home.y + 1 }, camx, camy, 74 + flicker * 2)
+    s.glow_at(g.world.trader, camx, camy, 40)
+    for r in 0..g.world.relics.len() { if !g.found[r] { s.glow_at(g.world.relics[r], camx, camy, 34 + flicker) } }
+    for c in g.world.stones { s.glow_at(c, camx, camy, 24) }
+    for i in 0..g.world.islets.len() { if !g.opened[i] { s.glow_at(g.world.islets[i], camx, camy, 24) } }
+    // Acorns glimmer, so the night is a good time to look for them.
+    for i in 0..g.world.acorns.len() { if !g.taken[i] { s.glow_at(g.world.acorns[i], camx, camy, 15) } }
+    if g.guardian is .Some(b) {
+        s.glow(b.x / SUB - camx, b.y / SUB - camy - 10, 46)
+        for m in g.motes { s.glow(m.x / SUB - camx, m.y / SUB - camy, 13) }
+    }
+    if !g.is_dark() { return }
+    for h in g.husks { s.eyes(g, h, camx, camy) }
+    if g.world.season() is .Summer | .Spring { s.fireflies(g, camx, camy) }
+}
+
+/// Husk eyes shine in the dark, before the husk itself can be seen.
+priv fn Screen.eyes(mut s: Screen, g: Game, h: Husk, camx: i64, camy: i64) {
+    let t = Spot { x: h.x / SUB / TILE, y: h.y / SUB / TILE }
+    if h.asleep > 0 || !g.seen[at(t.x, t.y)] || (g.ticks + h.x.to_u64()) % 170 < 7 { return }
+    let pace: u64 = if h.chasing { 8 } else { 18 }
+    let top = h.y / SUB - camy - 9 - ((g.ticks / pace) % 2).to_i64()
+    let left = h.x / SUB - camx - 8
+    let first: i64 = if h.dx < 0 { 6 } else { 5 }
+    for k in 0i64..2 {
+        s.dot(left + first + k * 4, top, wander.art.WHITE)
+        s.dot(left + first + k * 4, top + 1, wander.art.TEAL)
+    }
+}
+
+priv fn Screen.fireflies(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let t = g.ticks
+    for i in 0u64..16 {
+        let h = hash(i.to_i64(), 9, 900)
+        if (t + h % 200) % 200 > 120 { continue }
+        let x = ((h % 240).to_i64() + wave(t / 2 + h % 256) / 4 + VIEW_W * 10 - camx) % VIEW_W
+        let y = (((h >> 16) % 160).to_i64() + wave(t / 3 + (h >> 8) % 256) / 5 + VIEW_H * 14 - camy) % VIEW_H
+        let c = Spot { x: (camx + x) / TILE, y: (camy + y) / TILE }
+        if !(g.world.ground_at(c.x, c.y) is .Forest | .Grass) || !inside(c.x, c.y) || !g.seen[at(c.x, c.y)] { continue }
+        s.glow(x, y, 4)
+        s.dot(x, y, wander.art.SPARK)
+    }
+}
+
+/// The day as a bar, light then dark, with a marker for now.
+pub fn Screen.sundial(mut s: Screen, g: Game, x: i64, y: i64) {
+    s.fill(x - 1, y - 1, 39, 5, wander.art.INK)
+    for i in 0i64..37 {
+        let c = i.to_u64() * DAY / 37
+        let color = if c < DUSK { wander.art.FOAM } else if c < NIGHT { wander.art.RUST } else if c < DAWN { wander.art.DEEP } else { wander.art.DUNE }
+        s.fill(x + i, y, 1, 3, color)
+    }
+    let now = (g.clock * 36 / DAY).to_i64()
+    s.fill(x + now - 1, y - 1, 3, 5, wander.art.INK)
+    s.fill(x + now, y - 1, 1, 5, if g.is_dark() { wander.art.WHITE } else { wander.art.GOLD })
+}
+
+/// Moves the day on by one tick and lets it be heard.
+pub fn Game.pass_time(mut g: Game) {
+    g.clock = (g.clock + 1) % DAY
+    if g.clock == DUSK { g.cue(.Evening); g.say("IT IS GETTING DARK. MAREN KEEPS A FIRE.") }
+    if g.clock == NIGHT { g.cue(.Owl) }
+    if g.clock == DAWN { g.cue(.Morning) }
+    if g.guardian is .Some(_) || g.play_ticks % 60 != 0 { return }
+    let r = hash((g.play_ticks / 60).to_i64() % 4096, 4, g.world.seed + 950)
+    let winter = g.world.season() == .Winter
+    if g.is_dark() {
+        if r % 23 == 0 { g.cue(.Owl) } else if r % 5 == 0 && !winter { g.cue(.Cricket) }
+    } else if r % 9 == 0 && !winter { g.cue(.Bird) }
+}
+
+/// Wakes at first light. Daytime is left alone.
+pub fn Game.sleep_till_dawn(mut g: Game) { if g.clock >= DUSK && g.clock < DAWN { g.clock = DAWN } }

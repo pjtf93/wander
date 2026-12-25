@@ -65,6 +65,11 @@ pub fn keeper_lines(found: u64) -> Vec<str> {
     }
 }
 
+/// At night Maren offers the fire instead of advice.
+pub fn bedtime() -> Vec<str> {
+    ["HUSKS SEE FURTHER AT NIGHT. THEN AGAIN, ACORNS SHINE. YOU CHOSE THE FIRE. GOOD.", "SIT. I WILL WAKE YOU WHEN IT IS LIGHT."]
+}
+
 pub fn fallen() -> Vec<str> {
     ["EASY. YOU ARE BACK AT CAMP, AND YOUR RELICS ARE SAFE.", "THE HUSKS ONLY WANT THE LIGHT. SHOW IT TO THEM AND THEY WILL REST."]
 }

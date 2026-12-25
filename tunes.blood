@@ -2,9 +2,9 @@
 namespace wander
 
 @derive(Copy, Eq)
-pub enum Tune { Summer, Autumn, Winter, Spring, Fight, Ending }
+pub enum Tune { Summer, Autumn, Winter, Spring, Fight, Ending, SummerNight, AutumnNight, WinterNight, SpringNight }
 
-pub const TUNES: [Tune; 6] = [.Summer, .Autumn, .Winter, .Spring, .Fight, .Ending]
+pub const TUNES: [Tune; 10] = [.Summer, .Autumn, .Winter, .Spring, .Fight, .Ending, .SummerNight, .AutumnNight, .WinterNight, .SpringNight]
 
 pub const SUMMER_MELODY: str = "E4 - G4 - A4 G4 E4 - D4 - E4 G4 D4 - - . C4 - E4 - G4 E4 D4 - C4 - A3 C4 F4 - - . E4 - G4 - C5 B4 G4 - A4 - G4 F4 A4 - - - G4 - E4 D4 B3 D4 G4 - D4 - - - . . . . C5 - B4 A4 E4 - A4 - B4 - G4 - E4 - - . A4 - C5 A4 F4 - G4 - G4 - E4 - C4 - - . F4 - A4 - D5 C5 A4 - C5 - A4 G4 F4 - - - G4 - A4 B4 D5 - B4 - G4 - - - . . . ."
 const SUMMER_CHORDS: str = "C3 G2 A2m F2 C3 F2 G2 G2 A2m E2m F2 C3 D3m F2 G2 G2"
@@ -24,9 +24,18 @@ pub fn song(t: Tune) -> wander.synth.Song {
         .Winter => wander.synth.Song { bpm: 74, melody: WINTER_MELODY, chords: WINTER_CHORDS, lead: .Triangle, lead_volume: 0.30 },
         .Spring => wander.synth.Song { bpm: 108, melody: SPRING_MELODY, chords: SPRING_CHORDS },
         .Fight => wander.synth.Song { bpm: 140, melody: FIGHT_MELODY, chords: FIGHT_CHORDS, lead: .Square, lead_volume: 0.17, driving: true },
+        // After dark each season plays its own tune slower, softer and with fewer notes.
+        .SummerNight => after_dark(SUMMER_MELODY, SUMMER_CHORDS, 74),
+        .AutumnNight => after_dark(AUTUMN_MELODY, AUTUMN_CHORDS, 68),
+        .WinterNight => after_dark(WINTER_MELODY, WINTER_CHORDS, 62),
+        .SpringNight => after_dark(SPRING_MELODY, SPRING_CHORDS, 84),
         // The first tune comes back, slower, once the year turns.
         .Ending => wander.synth.Song { bpm: 72, melody: SUMMER_MELODY, chords: SUMMER_CHORDS, lead: .Triangle, lead_volume: 0.32 },
     }
+}
+
+priv fn after_dark(melody: str, chords: str, bpm: u64) -> wander.synth.Song {
+    wander.synth.Song { bpm, melody: melody.clone(), chords: chords.clone(), lead: .Triangle, lead_volume: 0.20, sparse: true }
 }
 
 /// Something that just happened and can be heard.
@@ -37,12 +46,13 @@ pub enum Cue {
     Hum, Acorn, Relic, Chest, Page, Cursor, Buy, Refuse
     Wake, Spark, Charge, Tired, Soothe, Calm, Gate
     TalkMaren, TalkOto, TalkOren, TalkStone
+    Evening, Morning, Owl, Cricket, Bird
 }
 
-pub const CUES: [Cue; 29] = [
+pub const CUES: [Cue; 34] = [
     .StepSoft, .StepSnow, .StepStone, .Paddle, .Flare, .Dry, .Notice, .Doze, .Hurt, .Fall,
     .Hum, .Acorn, .Relic, .Chest, .Page, .Cursor, .Buy, .Refuse, .Wake, .Spark, .Charge, .Tired, .Soothe, .Calm, .Gate,
-    .TalkMaren, .TalkOto, .TalkOren, .TalkStone,
+    .TalkMaren, .TalkOto, .TalkOren, .TalkStone, .Evening, .Morning, .Owl, .Cricket, .Bird,
 ]
 
 /// Notes one after another, `gap` milliseconds apart.
@@ -112,6 +122,28 @@ pub fn effect(c: Cue) -> Vec<i16> {
         .TalkOto => one(wander.synth.Tone { ms: 46, from: 215.0, to: 200.0, volume: 0.13, wave: .Pulse, attack: 3 }),
         .TalkOren => one(wander.synth.Tone { ms: 46, from: 330.0, to: 320.0, volume: 0.13, attack: 3 }),
         .TalkStone => one(wander.synth.Tone { ms: 90, from: 165.0, to: 160.0, volume: 0.15, attack: 20 }),
+        .Evening => run("G4 E4 D4 C4", 260, 900, 0.16, .Triangle),
+        .Morning => run("C4 D4 E4 G4 C5", 200, 800, 0.16, .Triangle),
+        .Owl => {
+            let m = wander.synth.silence(1000)
+            wander.synth.add(mut m, wander.synth.Tone { ms: 260, from: 400.0, to: 370.0, volume: 0.13, attack: 50 })
+            wander.synth.add(mut m, wander.synth.Tone { at: 380, ms: 600, from: 390.0, to: 340.0, volume: 0.15, attack: 70 })
+            m
+        }
+        .Cricket => {
+            let m = wander.synth.silence(700)
+            for k in [0u64, 60, 120, 400, 460, 520] {
+                wander.synth.add(mut m, wander.synth.Tone { at: k, ms: 45, from: 4300.0, to: 4500.0, volume: 0.05, attack: 8 })
+            }
+            m
+        }
+        .Bird => {
+            let m = wander.synth.silence(620)
+            wander.synth.add(mut m, wander.synth.Tone { ms: 110, from: 2300.0, to: 3100.0, volume: 0.06, attack: 12 })
+            wander.synth.add(mut m, wander.synth.Tone { at: 150, ms: 90, from: 2900.0, to: 2500.0, volume: 0.06, attack: 12 })
+            wander.synth.add(mut m, wander.synth.Tone { at: 380, ms: 160, from: 2500.0, to: 3400.0, volume: 0.05, attack: 12 })
+            m
+        }
     }
     wander.synth.finish(mix)
 }
@@ -125,7 +157,13 @@ pub fn Game.cue(mut g: Game, c: Cue) {
 pub fn Game.tune(g: Game) -> Tune {
     if g.mode == .Ending { return .Ending }
     if g.guardian is .Some(_) { return .Fight }
-    match g.world.season() { .Summer => .Summer, .Autumn => .Autumn, .Winter => .Winter, .Spring => .Spring }
+    let dark = g.is_dark()
+    match g.world.season() {
+        .Summer => if dark { .SummerNight } else { .Summer },
+        .Autumn => if dark { .AutumnNight } else { .Autumn },
+        .Winter => if dark { .WinterNight } else { .Winter },
+        .Spring => if dark { .SpringNight } else { .Spring },
+    }
 }
 
 /// Footsteps by ground, or the paddle.

@@ -1,0 +1,108 @@
+namespace wander.daylight_tests
+
+priv fn started(seed: u64) -> wander.Game {
+    let g = wander.Game.new(seed)
+    g.confirm()
+    g.skip_talk()
+    g
+}
+
+test "a day goes round and only passes while playing" {
+    let g = started(7)
+    let before = g.clock
+    for _ in 0..100 { g.step() }
+    assert g.clock == before + 100
+    g.toggle_map()
+    for _ in 0..100 { g.step() }
+    assert g.clock == before + 100
+    g.toggle_map()
+    g.clock = wander.DAY - 1
+    g.step()
+    assert g.clock == 0
+}
+
+test "the sky never jumps and returns to plain daylight" {
+    let last = wander.sky(0)
+    for t in 1u64..wander.DAY + 1 {
+        let now = wander.sky(t)
+        for c in 0..3 {
+            let d = now[c] - last[c]
+            assert d <= 2 && d >= -2
+        }
+        last = now
+    }
+    assert last[0] == 256 && last[1] == 256 && last[2] == 256
+}
+
+test "daylight leaves every colour as it was, and lamps never darken" {
+    let tints: Vec<u32> = []
+    wander.mix_tints(0, mut tints)
+    let n = wander.art.PALETTE.len()
+    for i in 0..tints.len() { assert tints[i] == wander.art.PALETTE[i % n] }
+    wander.mix_tints(wander.NIGHT, mut tints)
+    assert tints.len() == n * 9
+    let white = wander.art.WHITE.to_u64()
+    for level in 1u64..8 { assert tints[level * n + white] & 255 >= tints[(level - 1) * n + white] & 255 }
+}
+
+test "at night it is bright by the lantern, dark further off, and text is untouched" {
+    let g = started(7)
+    g.husks = []
+    g.clock = wander.NIGHT + 10
+    let s = wander.Screen.new()
+    s.draw(g)
+    let middle = 80u64 * 240 + 120
+    assert s.light[middle] >= 6
+    // The minimap frame belongs to the display, not the world.
+    assert s.light[3 * 240 + 210] == wander.PLAIN
+    let dark: u64 = 0
+    for l in s.light { if l == 0 { dark += 1 } }
+    assert dark > 4000
+    for i in 0..s.px.len() { let _ = s.color(i) }
+}
+
+test "Maren's fire skips the night, and falling does too" {
+    let g = started(7)
+    g.husks = []
+    g.clock = wander.NIGHT + 100
+    g.confirm()
+    assert g.mode == .Talk
+    g.skip_talk()
+    assert g.clock == wander.DAWN
+    g.clock = wander.NIGHT + 100
+    g.hearts = 1
+    g.hurt(1000, 0)
+    assert g.clock == wander.DAWN
+    // By day, a chat is only a chat.
+    g.skip_talk()
+    g.clock = 500
+    g.confirm()
+    g.skip_talk()
+    assert g.clock == 500
+}
+
+test "husks are bolder at night but still slower than the hero" {
+    let far = 90 * wander.SUB
+    let gained: [i64; 2] = [0, 0]
+    for n in 0..2 {
+        let g = started(7)
+        let (x, y) = wander.center(g.world.stones[0])
+        g.x = x
+        g.y = y + 16 * wander.SUB
+        g.heard[0] = true
+        g.foxes = []
+        g.husks = [wander.Husk { x: g.x - far, y: g.y }]
+        g.clock = if n == 1 { wander.NIGHT + 10 } else { 100 }
+        g.step()
+        gained[n] = if g.husks[0].chasing { g.husks[0].dx } else { 0 }
+    }
+    assert gained[0] == 0
+    assert gained[1] > 0 && gained[1] < 22
+}
+
+test "the hour is saved" {
+    let g = started(7)
+    g.clock = 9_500
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert b.clock == 9_500 && b.tune() == .SummerNight
+}

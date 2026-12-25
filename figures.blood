@@ -67,6 +67,13 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
         .Boulder => s.sprite(wander.art.BOULDER, x, y + 4, false),
         .Pillar => s.sprite(wander.art.PILLAR, x, y - 5, false),
         .Keeper => s.keeper(g, x, y),
+        .Fire => {
+            s.shadow(x + 8, y + 13, 8, 2)
+            s.fill(x + 2, y + 11, 12, 3, wander.art.BARK)
+            s.fill(x + 3, y + 11, 4, 1, wander.art.RUST)
+            s.fill(x + 9, y + 12, 4, 1, wander.art.RUST)
+            s.sprite(wander.art.RELIC_SPRITES[4], x + 3, y + 1, (g.ticks / 9) % 2 == 0)
+        }
         .Trader => {
             let nod: i64 = if (g.ticks / 50) % 2 == 0 { 0 } else { 1 }
             s.shadow(x + 9, y + 14, 8, 2)

@@ -92,6 +92,8 @@ pub struct Song {
     pub lead_volume: f32 = 0.20
     /// Fast tunes get a driving bass and drums; the others a slow broken chord.
     pub driving: bool = false
+    /// Night versions drop every other note of the broken chord.
+    pub sparse: bool = false
 }
 
 /// Three notes of a chord named like `C3` or `A2m`.
@@ -131,6 +133,7 @@ pub fn play(song: Song) -> Vec<i16> {
             add(mut mix, Tone { at, ms: step * 8, from: hz, to: hz, volume: 0.26, attack: 20 })
             let order: [u64; 8] = [0, 1, 2, 1, 0, 1, 2, 1]
             for k in 0u64..8 {
+                if song.sparse && k % 2 == 1 { continue }
                 let up = pitch(c[order[k]] + 12)
                 add(mut mix, Tone { at: at + k * step, ms: step * 2, from: up, to: up, volume: 0.09, attack: 6 })
             }
