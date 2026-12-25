@@ -19,9 +19,10 @@ pub fn World.furnish(mut w: World, open: Vec<bool>) {
     w.place_trader(open)
     w.place_islets()
     w.place_acorns(open)
+    w.place_hollows(open)
 }
 
-priv fn World.far_from_places(w: World, c: Spot, tiles: i64) -> bool {
+pub fn World.far_from_places(w: World, c: Spot, tiles: i64) -> bool {
     let gap = tiles * tiles
     for r in w.relics { if distance2(r, c) < gap { return false } }
     for s in w.stones { if distance2(s, c) < gap { return false } }

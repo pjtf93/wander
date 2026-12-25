@@ -46,13 +46,13 @@ pub enum Cue {
     Hum, Acorn, Relic, Chest, Page, Cursor, Buy, Refuse
     Wake, Spark, Charge, Tired, Soothe, Calm, Gate
     TalkMaren, TalkOto, TalkOren, TalkStone
-    Evening, Morning, Owl, Cricket, Bird
+    Evening, Morning, Owl, Cricket, Bird, Yip, Keepsake
 }
 
-pub const CUES: [Cue; 34] = [
+pub const CUES: [Cue; 36] = [
     .StepSoft, .StepSnow, .StepStone, .Paddle, .Flare, .Dry, .Notice, .Doze, .Hurt, .Fall,
     .Hum, .Acorn, .Relic, .Chest, .Page, .Cursor, .Buy, .Refuse, .Wake, .Spark, .Charge, .Tired, .Soothe, .Calm, .Gate,
-    .TalkMaren, .TalkOto, .TalkOren, .TalkStone, .Evening, .Morning, .Owl, .Cricket, .Bird,
+    .TalkMaren, .TalkOto, .TalkOren, .TalkStone, .Evening, .Morning, .Owl, .Cricket, .Bird, .Yip, .Keepsake,
 ]
 
 /// Notes one after another, `gap` milliseconds apart.
@@ -137,6 +137,13 @@ pub fn effect(c: Cue) -> Vec<i16> {
             }
             m
         }
+        .Yip => {
+            let m = one(wander.synth.Tone { ms: 90, from: 620.0, to: 1050.0, volume: 0.15, wave: .Triangle, attack: 8 })
+            m.append_move(wander.synth.silence(220))
+            wander.synth.add(mut m, wander.synth.Tone { at: 140, ms: 120, from: 700.0, to: 1180.0, volume: 0.14, wave: .Triangle, attack: 8 })
+            m
+        }
+        .Keepsake => run("G4 D5 B4 G5", 170, 1000, 0.20, .Triangle),
         .Bird => {
             let m = wander.synth.silence(620)
             wander.synth.add(mut m, wander.synth.Tone { ms: 110, from: 2300.0, to: 3100.0, volume: 0.06, attack: 12 })

@@ -2,7 +2,7 @@
 namespace wander
 
 @derive(Copy, Eq)
-pub enum Speaker { Maren, Stone, Oto, Diary, Oren }
+pub enum Speaker { Maren, Stone, Oto, Diary, Oren, Keepsake }
 
 /// One page of a conversation.
 pub struct Line { pub who: Speaker, pub text: str }
@@ -58,7 +58,7 @@ pub fn keeper_lines(found: u64) -> Vec<str> {
     match found {
         0 => ["LISTEN FOR THE STONES. THEY POINT TO THE NEAREST RELIC.", "REST HERE WHEN YOU ARE HURT. HUSKS DO NOT COME NEAR THE GATE.", "OTO THE TRADER CAME ASHORE TOO. HE TAKES ACORNS. LOOK UNDER THE OAKS."],
         1 => ["ONE ALREADY! LOOK, A RUNE ON THE GATE IS LIT.", "NO TWO GUARDIANS FIGHT ALIKE. WATCH FIRST. YOUR LIGHT PUTS OUT THEIR SPARKS.", "YOUR LANTERN NEEDS A MOMENT BETWEEN FLASHES. DO NOT WASTE IT."],
-        2 => ["TWO. THE WIND CHANGED THIS MORNING. DID YOU FEEL IT?"],
+        2 => ["TWO. THE WIND CHANGED THIS MORNING. DID YOU FEEL IT?", "A WHITE FOX SAT HERE WHILE YOU WERE OUT. IT LOOKED AT ME AS IF I WERE LATE."],
         3 => ["THREE. MY BROTHER USED TO WALK THESE PATHS. HE HAD A LANTERN LIKE YOURS."],
         4 => ["ONLY ONE LEFT. I HAVE STARTED PACKING. SILLY, IS IT NOT?"],
         _ => ["ALL FIVE. STEP ONTO THE GATE WHEN YOU ARE READY."],
@@ -110,6 +110,33 @@ pub fn voice(chapter: u64, heard: u64) -> Option<str> {
     ]
     if heard >= 6 { return .None }
     match chapter { 0 => .Some(first[heard].clone()), 1 => .Some(second[heard].clone()), 2 => .Some(third[heard].clone()), 3 => .Some(fourth[heard].clone()), _ => .None }
+}
+
+/// What earlier Wanderers left behind: a name for the journal, then the words.
+pub fn keepsake_name(chapter: u64, i: u64) -> str {
+    let all: [str; 12] = [
+        "TIN WHISTLE", "BLUE MITTEN", "CHIPPED CUP", "COMPASS", "SEED PACKET", "WOODEN HORSE"
+        "MOON BUTTON", "STREET MAP", "OLD LANTERN", "FOX COLLAR", "RED RIBBON", "BLANK TAG"
+    ]
+    if chapter * 3 + i < 12 { all[chapter * 3 + i].clone() } else { "ACORNS" }
+}
+
+pub fn keepsake_text(chapter: u64, i: u64) -> str {
+    let all: [str; 12] = [
+        "A TIN WHISTLE. PIA, WANDERER, PLAYED IT BADLY AND OFTEN. THE GATE KEPT THE TUNE."
+        "ONE BLUE MITTEN. TOMAS, WANDERER. HE NEVER COULD REMEMBER WHERE HE LEFT THE OTHER."
+        "A CHIPPED CUP. INES, WANDERER. SHE POURED TWO TEAS LONG AFTER SHE FORGOT FOR WHOM."
+        "A COMPASS WITH NO NEEDLE. JORY, WANDERER. HE SAID HE WOULD RATHER ASK THE FOX."
+        "MARIGOLD SEEDS. WREN, WANDERER. ON THE BACK: PLANT THESE WHEN THE YEAR COMES ROUND."
+        "A WOODEN HORSE. BASTIAN, WANDERER. MADE FOR A DAUGHTER. HE CARVED HER NAME IN TOO."
+        "A BUTTON SHAPED LIKE A MOON. SELA, WANDERER. SHE SEWED HER ADDRESS INTO HER COAT."
+        "A MAP OF ONE SMALL STREET. ADAM, WANDERER. EVERY DOOR HAS A LABEL. ONE SAYS: MINE."
+        "A LANTERN, LONG COLD. THE FIRST WANDERER. NO NAME ON IT, ONLY A FOX SCRATCHED IN."
+        "A COLLAR, FAR TOO OLD FOR ANY FOX. THE TAG SAYS: IF FOUND, FOLLOW."
+        "A RED RIBBON. ALL THEIR NAMES ARE ON IT, ONE UNDER THE OTHER. THE LAST IS OREN."
+        "A NAME TAG, STILL BLANK. THE FOX PUSHES IT TOWARDS YOU AND WAITS."
+    ]
+    if chapter * 3 + i < 12 { all[chapter * 3 + i].clone() } else { "ONLY ACORNS THIS TIME. THE FOX LOOKS VERY PLEASED WITH ITSELF." }
 }
 
 /// The end of the story, at the last gate.

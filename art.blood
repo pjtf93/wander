@@ -750,6 +750,60 @@ pub const OREN: [str; 18] = [
     "...NNNN..NNNN...",
 ]
 
+pub const WHITE_FOX: [str; 11] = [
+    "...........M..M...",
+    "..........MhMMhM..",
+    ".MMM......MhhhhM..",
+    "MJJhM.MMMMMhhhNhM.",
+    "MJhhhMhhhhhhhhJJNM",
+    ".MhhhhhhhhhhhJJM..",
+    "..MMihhhhhhhiJM...",
+    "....MihhiihhhJM...",
+    "....MiMMMMiihM....",
+    "....MiM...MiM.....",
+    "....MM....MM......",
+]
+
+pub const WHITE_FOX_RUN: [[str; 11]; 2] = [
+    [
+        "...........M..M...",
+        "..........MhMMhM..",
+        ".MMM......MhhhhM..",
+        "MJJhM.MMMMMhhhNhM.",
+        "MJhhhMhhhhhhhhJJNM",
+        ".MhhhhhhhhhhhJJM..",
+        "..MMihhhhhhhiJM...",
+        "....MihhiihhhJM...",
+        "...MiMMMMMMMihM...",
+        "..MiM.......MiM...",
+        "..MM.........MM...",
+    ],
+    [
+        "...........M..M...",
+        ".MMM......MhMMhM..",
+        "MJJhM.....MhhhhM..",
+        "MJhhhMMMMMMhhhNhM.",
+        ".MhhhMhhhhhhhhJJNM",
+        ".MhhhhhhhhhhhJJM..",
+        "..MMihhhhhhhiJM...",
+        "....MihhiihhhJM...",
+        "....MMiMMiMihM....",
+        ".....MiMMiMiM.....",
+        "......MM.MM.MM....",
+    ],
+]
+
+pub const FOX_CURL: [str; 8] = [
+    "....MMMMMM....",
+    "..MMhhhhhhMM..",
+    ".MhhhhhhhhhhM.",
+    "MhhhhMMhhhihhM",
+    "MhhhMhhMhhiihM",
+    "MihhhhhhhiiiiM",
+    ".MiiiiiiiiiiM.",
+    "..MMMMMMMMMM..",
+]
+
 /// 5 by 7 glyphs, one byte per column with the top pixel in bit 0: space to `Z`.
 pub const FONT: [u8; 295] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5F, 0x00, 0x00, 0x00, 0x07, 0x00, 0x07, 0x00, 0x14, 0x7F, 0x14, 0x7F, 0x14,

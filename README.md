@@ -2,7 +2,7 @@
 
 An 8-bit exploration game in Blood. Every island is generated from a seed.
 
-![Maren at camp, walks through summer, autumn, winter and spring, a guardian fight, and sailing to an islet](demo.gif)
+![Maren at camp, walks through four seasons and a night, chasing the white fox, a guardian fight, and sailing to an islet](demo.gif)
 
     blood build wander.main -o ./wander
     ./wander          # play; your progress is saved in ~/.wander
@@ -20,6 +20,8 @@ relics safe.
 Each island is stuck in one season, and mending it leads to the next. The story starts in summer and ends
 in spring, four islands later; after that you can keep wandering. In winter you can walk on frozen shallows.
 
+A white fox lives near each camp. Follow it, and it digs up what earlier Wanderers left behind.
+
 A day lasts four minutes. After dark husks see further and move faster, but acorns glimmer; sit with Maren
 to sleep until morning.
 
@@ -29,10 +31,11 @@ to sleep until morning.
 | M | island map (pauses), or leave the shop |
 | Space / Enter | talk, buy, raise the lantern, start |
 | N | new game, on the title screen |
+| J | journal of voices, pages and keepsakes |
 | V | music and sounds, sounds only, or silence |
-| Esc | quit |
+| Esc | close what is open, or quit |
 
-`world.blood` makes the island, `game.blood`, `husks.blood`, `guardians.blood` and `trade.blood` hold the rules, `story.blood`
+`world.blood` makes the island, `game.blood`, `husks.blood`, `guardians.blood`, `trade.blood` and `whitefox.blood` hold the rules, `story.blood`
 has every line of dialogue, `save.blood` reads and writes the save file, `render.blood`, `figures.blood`,
 `seasons.blood`, `daylight.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
 existing folder. `synth.blood` turns arithmetic into sound, `tunes.blood` holds the music and

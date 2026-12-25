@@ -23,13 +23,23 @@ priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
         let lower = k is .Down || k == .Char { ch: 's' }
         if up || lower { a.game.choose(lower); return }
     }
+    if a.game.mode == .Journal && down {
+        let up = k is .Up || k == .Char { ch: 'w' }
+        let low = k is .Down || k == .Char { ch: 's' }
+        let left = k is .Left || k == .Char { ch: 'a' }
+        let right = k is .Right || k == .Char { ch: 'd' }
+        let dy: i64 = if up { -1 } else if low { 1 } else { 0 }
+        let dx: i64 = if left { -1 } else if right { 1 } else { 0 }
+        if dx != 0 || dy != 0 { a.game.leaf(dx, dy); return }
+    }
     match k {
         .Up => { a.game.held.up = down }
         .Down => { a.game.held.down = down }
         .Left => { a.game.held.left = down }
         .Right => { a.game.held.right = down }
         .Space | .Enter => { if down { a.game.confirm() } }
-        .Escape => { if down { a.quit = true } }
+        // Escape closes what is open first, and only then the game.
+        .Escape => { if down { if a.game.mode is .Map | .Shop | .Journal { a.game.mode = .Play } else { a.quit = true } } }
         .Char { ch } => match ch {
             'w' | 'W' => { a.game.held.up = down }
             's' | 'S' => { a.game.held.down = down }
@@ -41,6 +51,7 @@ priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
                 a.game.quiet = quiet
             } }
             'v' | 'V' => { if down { a.game.turn_down() } }
+            'j' | 'J' => { if down { a.game.toggle_journal() } }
             'm' | 'M' => { if down { a.game.toggle_map() } }
             _ => {}
         },
@@ -215,6 +226,23 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
     for _ in 0..200 { app.game.step() }
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/page.png") && ok
     app.game.skip_talk()
+    let den = app.game.world.den
+    app.game.warp(Spot { x: den.x - 2, y: den.y })
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/fox.png") && ok
+    let hole = app.game.world.hollows[0]
+    let (wx, wy) = center(hole)
+    app.game.white.x = wx
+    app.game.white.y = wy
+    app.game.warp(Spot { x: hole.x - 2, y: hole.y })
+    app.game.warp(Spot { x: hole.x, y: hole.y + 1 })
+    for _ in 0..200 { app.game.step() }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/keepsake.png") && ok
+    app.game.skip_talk()
+    app.game.toggle_journal()
+    app.game.leaf(1, 0)
+    for _ in 0..3 { app.game.leaf(0, 1) }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/journal.png") && ok
+    app.game.toggle_journal()
     let nut = app.game.world.acorns[0]
     app.game.warp(Spot { x: nut.x, y: nut.y + 1 })
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/acorn.png") && ok

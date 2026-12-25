@@ -106,7 +106,7 @@ pub fn Sound.follow(mut s: Sound, g: Game) needs { OpenAl } {
     }
     let want = g.tune()
     let same = s.playing == .Some(want)
-    let goal: f32 = if !same || g.quiet > 0 { 0.0 } else if g.mode is .Talk | .Map | .Shop { MUSIC_VOLUME * 0.55 } else { MUSIC_VOLUME }
+    let goal: f32 = if !same || g.quiet > 0 { 0.0 } else if g.mode is .Talk | .Map | .Shop | .Journal { MUSIC_VOLUME * 0.55 } else { MUSIC_VOLUME }
     // Leaves quickly, arrives gently.
     if s.volume > goal { s.volume = std.f32.max(s.volume - 0.012, goal) } else { s.volume = std.f32.min(s.volume + 0.004, goal) }
     if !same && s.volume <= 0.0 {

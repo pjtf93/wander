@@ -9,7 +9,7 @@ const SPEED_DIAGONAL: i64 = 16
 const SIGHT: i64 = 5
 
 @derive(Copy, Eq)
-pub enum Mode { Title, Play, Talk, Shop, Map, Won, Ending }
+pub enum Mode { Title, Play, Talk, Shop, Map, Journal, Won, Ending }
 
 @derive(Copy, Eq)
 pub enum Facing { Down, Up, Left, Right }
@@ -87,6 +87,13 @@ pub struct Game {
     pub clock: u64 = 0
     /// Set while Maren talks the hero to sleep.
     pub drowsy: bool = false
+    pub white: WhiteFox
+    /// Keepsakes the white fox has shown on this island.
+    pub kept: u64 = 0
+    /// Voices, pages and keepsakes found in each finished chapter.
+    pub past: Vec<u64> = []
+    pub spread: u64 = 0
+    pub entry: u64 = 0
 }
 
 pub const RELIC_NAMES: [str; 5] = ["THE SUN SEAL", "THE MOON HOOK", "THE FIRST SEED", "THE TIDE BELL", "THE LAST EMBER"]
@@ -110,13 +117,16 @@ pub fn Game.new(seed: u64) -> Game {
     let heard = [false for _ in 0..world.stones.len()]
     let taken = [false for _ in 0..world.acorns.len()]
     let opened = [false for _ in 0..world.islets.len()]
+    let white = WhiteFox { x, y, trail: [], goal: world.spawn }
     let g = Game {
+        white
         world, x, y, foxes, husks, heard, taken, opened
         seen: [false for _ in 0..(SIZE * SIZE).to_u64()]
         found: [false for _ in 0..RELICS]
         calm: [false for _ in 0..RELICS]
         soothed: [0u64 for _ in 0..RELICS]
     }
+    g.settle_fox()
     g.reveal()
     g
 }
@@ -320,6 +330,8 @@ pub fn Game.step(mut g: Game) {
     if g.message_left > 0 { g.message_left -= 1 }
     g.walk()
     g.move_foxes()
+    g.step_white_fox()
+    if g.mode != .Play { return }
     g.step_husks()
     if g.mode == .Play { g.step_guardian() }
     if g.mode == .Play { g.gather() }
@@ -369,13 +381,14 @@ pub fn Game.confirm(mut g: Game) {
             }
         }
         .Shop => g.buy(),
-        .Map => { g.mode = .Play }
+        .Map | .Journal => { g.mode = .Play }
         .Won | .Ending => {
             // What was bought or saved up comes along; the island is new.
             let next = Game.new(g.world.seed + 1)
             next.chapter = g.chapter + 1
             next.acorns = g.acorns
             next.quiet = g.quiet
+            next.past = g.history()
             next.total_ticks = g.total_ticks
             next.raft = g.raft
             next.wick = g.wick

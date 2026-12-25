@@ -223,6 +223,7 @@ priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
         if g.guardian is .Some(b) {
             if b.y / SUB / TILE == ty { s.guardian(b, b.x / SUB - camx, b.y / SUB - camy, g.ticks) }
         }
+        if g.white.y / SUB / TILE == ty { s.white_fox(g, camx, camy) }
         if hero_row == ty { s.hero(g, g.x / SUB - camx, g.y / SUB - camy) }
     }
 }
@@ -264,7 +265,7 @@ priv fn Screen.pin(mut s: Screen, px: i64, py: i64, x: i64, y: i64, w: i64, h: i
     if px >= x && py >= y && px + 1 < x + w && py + 1 < y + h { s.fill(px, py, 2, 2, color) }
 }
 
-priv fn Screen.frame(mut s: Screen, x: i64, y: i64, w: i64, h: i64) {
+pub fn Screen.frame(mut s: Screen, x: i64, y: i64, w: i64, h: i64) {
     s.fill(x - 2, y - 2, w + 4, h + 4, wander.art.INK)
     s.fill(x - 1, y - 1, w + 2, h + 2, wander.art.SAND)
     s.fill(x, y, w, h, wander.art.INK)
@@ -318,9 +319,9 @@ priv fn Screen.message(mut s: Screen, text: str) {
 priv fn Screen.talk(mut s: Screen, g: Game) {
     let line_now = g.pages[g.page]
     let who = line_now.who
-    let stone = who is .Stone | .Diary
+    let stone = who is .Stone | .Diary | .Keepsake
     let tint = match who { .Maren => wander.art.GOLD, .Oto => wander.art.LEAF, .Oren => wander.art.LILAC, _ => wander.art.TEAL }
-    let name = match who { .Maren => "MAREN", .Oto => "OTO", .Oren => "OREN", .Stone => "THE STONE", .Diary => "A TORN PAGE" }
+    let name = match who { .Maren => "MAREN", .Oto => "OTO", .Oren => "OREN", .Stone => "THE STONE", .Diary => "A TORN PAGE", .Keepsake => "A KEEPSAKE" }
     s.frame(8, VIEW_H - 48, VIEW_W - 16, 42)
     s.frame(12, VIEW_H - 57, name.len().to_i64() * 6 + 5, 11)
     s.text(15, VIEW_H - 55, name, tint)
@@ -417,10 +418,11 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         s.text(154, 88, "RELIC", wander.art.ICE)
         s.fill(146, 102, 4, 4, wander.art.LILAC)
         s.text(154, 100, "OTO", wander.art.ICE)
-        s.text(146, 128, "V: SOUND", wander.art.STONE)
+        s.text(146, 128, "J: JOURNAL", wander.art.STONE)
         s.text(146, 138, "M: BACK", wander.art.STONE)
         return
     }
+    if g.mode == .Journal { s.journal(g); return }
     let limit = SIZE * TILE
     let camx = std.num.clamp((g.x + g.lean_x) / SUB - VIEW_W / 2, 0, limit - VIEW_W)
     // The banners cover the top, so the camp sits a little lower under them.

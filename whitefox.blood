@@ -1,0 +1,170 @@
+/// The white fox. It does not run away: it runs ahead, waits, and digs where earlier Wanderers left something.
+namespace wander
+
+pub const HOLLOWS: u64 = 3
+const FOX_PACE: i64 = 27
+const HOLLOW_ACORNS: u64 = 4
+const UNREACHED: u64 = 1_000_000
+
+pub struct WhiteFox {
+    pub x: i64
+    pub y: i64
+    pub left: bool = false
+    pub running: bool = false
+    /// Steps to its goal from every tile.
+    pub trail: Vec<u64>
+    pub goal: Spot
+    pub greeted: bool = false
+}
+
+/// Chooses the fox's den, a short walk from camp, and the hollows it knows, each a walk from the last.
+pub fn World.place_hollows(mut w: World, open: Vec<bool>) {
+    let from = w.spawn
+    for i in 0..HOLLOWS + 1 {
+        let near: i64 = if i == 0 { 7 } else { 15 }
+        for t in 0i64..3000 {
+            let h = hash(t, 23, w.seed + 1000 + i)
+            let c = Spot { x: 3 + (h % 122).to_i64(), y: 3 + ((h >> 20) % 122).to_i64() }
+            let d = distance2(c, from)
+            // The far limit loosens if the island is awkwardly shaped.
+            let far = near * 2 + t / 100
+            if !open[at(c.x, c.y)] || !w.walkable(c.x, c.y) || d < near * near || d > far * far { continue }
+            if w.ground_at(c.x, c.y) == .Ruin || distance2(c, w.spawn) < 36 || !w.far_from_places(c, 5) { continue }
+            if i == 0 { w.den = c } else { w.hollows.push(c) }
+            from = c
+            break
+        }
+    }
+}
+
+/// Steps to `goal` from every tile, keeping clear of shrines that still have a guardian when `wary`.
+priv fn Game.map_trail(g: Game, goal: Spot, wary: bool) -> Vec<u64> {
+    let cost: Vec<u64> = [UNREACHED for _ in 0..(SIZE * SIZE).to_u64()]
+    let queue: Vec<Spot> = [goal]
+    cost[at(goal.x, goal.y)] = 0
+    let dx: [i64; 4] = [1, -1, 0, 0]
+    let dy: [i64; 4] = [0, 0, 1, -1]
+    let head: u64 = 0
+    while head < queue.len() {
+        let c = queue[head]
+        head += 1
+        for i in 0..4 {
+            let n = Spot { x: c.x + dx[i], y: c.y + dy[i] }
+            if !g.world.walkable(n.x, n.y) || cost[at(n.x, n.y)] != UNREACHED { continue }
+            if wary && g.near_guardian(n) { continue }
+            cost[at(n.x, n.y)] = cost[at(c.x, c.y)] + 1
+            queue.push(n)
+        }
+    }
+    cost
+}
+
+priv fn Game.near_guardian(g: Game, c: Spot) -> bool {
+    for i in 0..g.world.relics.len() { if !g.found[i] && !g.calm[i] && distance2(g.world.relics[i], c) <= 25 { return true } }
+    false
+}
+
+/// Where the fox is headed: the next hollow, or its place by the fire once there are none.
+priv fn Game.fox_goal(g: Game) -> Spot {
+    if g.kept < g.world.hollows.len() { g.world.hollows[g.kept] } else { Spot { x: g.world.spawn.x - 2, y: g.world.spawn.y + 2 } }
+}
+
+/// Puts the fox where it was left: its den, or the last hollow it showed.
+pub fn Game.settle_fox(mut g: Game) {
+    let s = if g.kept == 0 { g.world.den } else if g.kept <= g.world.hollows.len() { g.world.hollows[g.kept - 1] } else { g.world.den }
+    let (x, y) = center(s)
+    g.white.x = x
+    g.white.y = y
+    g.white.greeted = g.kept > 0
+    g.set_out()
+}
+
+priv fn Game.set_out(mut g: Game) {
+    let goal = g.fox_goal()
+    let here = g.white.tile()
+    let trail = g.map_trail(goal, true)
+    if trail[at(here.x, here.y)] == UNREACHED { trail = g.map_trail(goal, false) }
+    g.white.goal = goal
+    g.white.trail = move trail
+}
+
+pub fn WhiteFox.tile(f: WhiteFox) -> Spot { Spot { x: f.x / (TILE * SUB), y: f.y / (TILE * SUB) } }
+
+pub fn WhiteFox.arrived(f: WhiteFox) -> bool { f.tile() == f.goal && !f.running }
+
+pub fn Game.step_white_fox(mut g: Game) {
+    let me = g.white.tile()
+    let away = distance2(me, g.tile())
+    if !g.white.greeted {
+        if away > 30 { return }
+        g.white.greeted = true
+        g.cue(.Yip)
+        g.say("A WHITE FOX. IT WANTS TO BE FOLLOWED.")
+    }
+    // Runs while followed, waits when the hero falls behind. Nobody needs to follow it home.
+    let homeward = g.kept >= g.world.hollows.len()
+    let was = g.white.running
+    g.white.running = homeward || (if was { away < 46 } else { away <= 16 })
+    if me == g.white.goal {
+        let (cx, cy) = center(me)
+        if g.white.x == cx && g.white.y == cy { g.white.running = false }
+    }
+    if g.white.running {
+        if !was && !homeward { g.cue(.Yip) }
+        g.fox_run(me)
+        return
+    }
+    if !homeward && g.white.tile() == g.white.goal && away <= 2 { g.unearth() }
+}
+
+/// One stride along the trail, from tile centre to tile centre.
+priv fn Game.fox_run(mut g: Game, me: Spot) {
+    let next = me
+    let dx: [i64; 4] = [1, -1, 0, 0]
+    let dy: [i64; 4] = [0, 0, 1, -1]
+    for i in 0..4 {
+        let n = Spot { x: me.x + dx[i], y: me.y + dy[i] }
+        if inside(n.x, n.y) && g.white.trail[at(n.x, n.y)] < g.white.trail[at(next.x, next.y)] { next = n }
+    }
+    let (tx, ty) = center(next)
+    let gx = tx - g.white.x
+    let gy = ty - g.white.y
+    g.white.x += std.num.clamp(gx, -FOX_PACE, FOX_PACE)
+    g.white.y += std.num.clamp(gy, -FOX_PACE, FOX_PACE)
+    if gx != 0 { g.white.left = gx < 0 }
+}
+
+priv fn Game.unearth(mut g: Game) {
+    let text = keepsake_text(g.chapter, g.kept)
+    g.kept += 1
+    g.acorns += HOLLOW_ACORNS
+    g.save_due = true
+    g.cue(.Keepsake)
+    g.say("AND FOUR ACORNS. J OPENS YOUR JOURNAL.")
+    g.set_out()
+    g.open_talk(.Keepsake, [text], .Play)
+}
+
+/// The fox, its light step, and the patch of earth it is guarding.
+pub fn Screen.white_fox(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let x = g.white.x / SUB - camx
+    let y = g.white.y / SUB - camy
+    if g.white.arrived() {
+        if g.kept >= g.world.hollows.len() {
+            s.shadow(x, y + 1, 7, 1)
+            let breath: i64 = if (g.ticks / 50) % 2 == 0 { 0 } else { 1 }
+            s.sprite(wander.art.FOX_CURL, x - 7, y - 6 + breath, false)
+            return
+        }
+        s.fill(x + 6, y + 1, 8, 3, wander.art.BARK)
+        s.fill(x + 8, y, 4, 1, wander.art.RUST)
+        s.sparkle(x + 5, y - 6, g.ticks)
+    }
+    s.shadow(x, y + 1, 7, 1)
+    if g.white.running {
+        s.sprite(wander.art.WHITE_FOX_RUN[(g.ticks / 5) % 2], x - 9, y - 9, g.white.left)
+    } else {
+        // Waiting, it looks back at whoever is following.
+        s.sprite(wander.art.WHITE_FOX, x - 9, y - 9, g.x < g.white.x)
+    }
+}

@@ -103,6 +103,9 @@ pub fn Screen.dusk(mut s: Screen, g: Game, camx: i64, camy: i64) {
     for i in 0..g.world.islets.len() { if !g.opened[i] { s.glow_at(g.world.islets[i], camx, camy, 24) } }
     // Acorns glimmer, so the night is a good time to look for them.
     for i in 0..g.world.acorns.len() { if !g.taken[i] { s.glow_at(g.world.acorns[i], camx, camy, 15) } }
+    let fx = g.white.x / SUB - camx
+    let fy = g.white.y / SUB - camy - 4
+    if fx > -30 && fy > -30 && fx < VIEW_W + 30 && fy < VIEW_H + 30 { s.glow(fx, fy, 26) }
     if g.guardian is .Some(b) {
         s.glow(b.x / SUB - camx, b.y / SUB - camy - 10, 46)
         for m in g.motes { s.glow(m.x / SUB - camx, m.y / SUB - camy, 13) }

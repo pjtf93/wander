@@ -28,6 +28,9 @@ pub struct World {
     /// Chests, one in the middle of each islet.
     pub islets: Vec<Spot>
     pub acorns: Vec<Spot>
+    /// Where the white fox starts, and the places it knows.
+    pub den: Spot
+    pub hollows: Vec<Spot>
 }
 
 /// A well-mixed 64-bit hash of a cell; `salt` separates independent uses.
@@ -216,7 +219,7 @@ pub fn World.generate(seed: u64) -> World {
             props.push(prop_for(g, x, y, seed))
         }
     }
-    let w = World { seed, ground, props, spawn: Spot { x: 64, y: 64 }, relics: [], stones: [], trader: Spot { x: 0, y: 0 }, islets: [], acorns: [] }
+    let w = World { seed, ground, props, spawn: Spot { x: 64, y: 64 }, relics: [], stones: [], trader: Spot { x: 0, y: 0 }, islets: [], acorns: [], den: Spot { x: 64, y: 64 }, hollows: [] }
     w.spawn = choose_spawn(w)
     let home = w.spawn
     stamp_floor(mut w, home, false)

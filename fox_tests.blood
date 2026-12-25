@@ -1,0 +1,137 @@
+namespace wander.fox_tests
+
+priv fn started(seed: u64) -> wander.Game {
+    let g = wander.Game.new(seed)
+    g.confirm()
+    g.skip_talk()
+    g.husks = []
+    g
+}
+
+priv fn put(mut g: wander.Game, s: wander.Spot) {
+    let (x, y) = wander.center(s)
+    g.x = x
+    g.y = y
+}
+
+test "every island has a den and three hollows on open ground" {
+    for seed in 1u64..60 {
+        let w = wander.World.generate(seed)
+        assert w.hollows.len() == wander.HOLLOWS
+        let open = w.reachable(w.spawn)
+        assert open[wander.at(w.den.x, w.den.y)]
+        for h in w.hollows { assert open[wander.at(h.x, h.y)] }
+    }
+}
+
+test "the fox waits until it is followed" {
+    let g = started(7)
+    let start = g.white.tile()
+    for _ in 0..300 { g.step() }
+    assert g.white.tile() == start
+    put(mut g, wander.Spot { x: start.x, y: start.y })
+    for _ in 0..60 { g.step() }
+    assert g.white.tile() != start
+    // Left behind, it stops and looks back.
+    put(mut g, g.world.spawn)
+    g.step()
+    let waiting = g.white.tile()
+    for _ in 0..200 { g.step() }
+    assert g.white.tile() == waiting && !g.white.running
+}
+
+/// Follows the fox by stepping onto each tile it has left.
+priv fn follow(mut g: wander.Game, budget: u64) {
+    let goal = g.kept + 1
+    let track: Vec<wander.Spot> = [g.white.tile()]
+    let n: u64 = 0
+    let at: u64 = 0
+    while g.kept < goal && n < budget {
+        let t = g.white.tile()
+        if track[track.len() - 1] != t { track.push(t) }
+        if n % 12 == 0 { put(mut g, track[at]); if at + 1 < track.len() { at += 1 } }
+        g.safe = 10
+        g.step()
+        if g.guardian is .Some(_) { g.guardian = .None; g.motes = [] }
+        n += 1
+        let f = g.white.tile()
+        assert g.world.walkable(f.x, f.y)
+    }
+}
+
+test "following it finds all three keepsakes, and then it goes home" {
+    for seed in 7u64..15 {
+        let g = started(seed)
+        g.chapter = 1
+        for i in 0u64..3 {
+            follow(mut g, 6000)
+            assert g.kept == i + 1
+            assert g.mode == .Talk && g.pages[0].who == .Keepsake
+            g.skip_talk()
+        }
+        assert g.acorns >= 12
+        put(mut g, g.world.spawn)
+        for _ in 0..4000 { g.step(); g.skip_talk() }
+        assert g.white.arrived()
+        assert wander.distance2(g.white.tile(), g.world.spawn) == 8
+    }
+}
+
+test "the journal keeps what was found, across islands and saves" {
+    let g = started(7)
+    g.heard[0] = true
+    g.heard[4] = true
+    g.opened[0] = true
+    g.kept = 3
+    let t = g.tally(0)
+    assert t.voices == 2 && t.pages == 1 && t.keepsakes == 3
+    assert t.has(1) && !t.has(2) && t.has(6) && !t.has(7) && t.has(11)
+    g.mode = .Won
+    g.confirm()
+    g.skip_talk()
+    assert g.chapter == 1 && g.kept == 0
+    assert g.tally(0) == t
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert b.tally(0) == t && b.tally(1).voices == 0
+}
+
+test "browsing stays inside the seasons reached" {
+    let g = started(8)
+    g.chapter = 1
+    g.past = [6, 3, 3]
+    g.toggle_journal()
+    assert g.mode == .Journal && g.spread == 1 && g.entry == 0
+    g.leaf(0, -1)
+    assert g.entry == 5
+    g.leaf(1, 0)
+    assert g.entry == 11
+    g.leaf(1, 0)
+    assert g.spread == 1 && g.entry == 11
+    g.leaf(-1, 0)
+    g.leaf(-1, 0)
+    assert g.spread == 0 && g.entry == 11
+    let s = wander.Screen.new()
+    for i in 0u64..12 { g.entry = i; s.draw(g) }
+    g.toggle_journal()
+    assert g.mode == .Play
+    g.toggle_map()
+    g.toggle_journal()
+    assert g.mode == .Journal
+}
+
+test "keepsakes and journal words fit their boxes" {
+    for c in 0u64..5 {
+        for i in 0u64..3 {
+            let text = wander.keepsake_text(c, i)
+            assert wander.wrap(text, wander.PAGE_WIDTH).len() <= 3
+            for k in 0..text.len() { assert text.byte(k) >= ' ' && text.byte(k) <= 'Z' }
+        }
+    }
+    for c in 0u64..4 {
+        for i in 0u64..12 {
+            assert wander.entry_title(c, i).len() <= 13
+            let lines = wander.wrap(wander.entry_text(c, i), wander.PAGE_WIDTH + 1)
+            assert lines.len() >= 1 && lines.len() <= 3
+        }
+    }
+}

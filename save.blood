@@ -28,6 +28,8 @@ pub struct Save {
     pub total_ticks: u64 = 0
     pub quiet: u64 = 0
     pub clock: u64 = 0
+    pub kept: u64 = 0
+    pub past: Vec<u64> = []
 }
 
 pub fn Game.to_save(g: Game) -> str {
@@ -59,6 +61,8 @@ pub fn Game.to_save(g: Game) -> str {
         total_ticks: g.total_ticks
         quiet: g.quiet
         clock: g.clock
+        kept: g.kept
+        past: g.past.clone()
     })
 }
 
@@ -84,6 +88,9 @@ pub fn Game.from_save(text: str) -> Option<Game> {
     g.wick = s.wick
     g.quiet = s.quiet % 3
     g.clock = s.clock % DAY
+    g.kept = std.num.min(s.kept, g.world.hollows.len())
+    if s.past.len() <= 12 { g.past = s.past.clone() }
+    g.settle_fox()
     g.max_hearts = std.num.clamp(s.max_hearts, BASE_HEARTS, MOST_HEARTS)
     let limit = SIZE * TILE * SUB
     if s.x > 0 && s.y > 0 && s.x < limit && s.y < limit && g.can_stand(s.x, s.y) {
