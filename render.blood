@@ -16,7 +16,7 @@ pub struct Screen {
 pub fn Screen.new() -> Screen {
     let n = (VIEW_W * VIEW_H).to_u64()
     let tints: Vec<u32> = []
-    mix_tints(0, mut tints)
+    mix_tints(sky(0), 0, mut tints)
     Screen { px: [0u8 for _ in 0..n], light: [PLAIN for _ in 0..n], tints }
 }
 
@@ -407,7 +407,8 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         let pct = g.explored()
         let n = g.found_count()
         s.text(146, 18, "THE ISLAND", wander.art.GOLD)
-        s.text(146, 118, season_name(g.world.season()), wander.art.SAND)
+        s.text(146, 112, season_name(g.world.season()), wander.art.SAND)
+        s.text(146, 121, weather_name(g.weather()), wander.art.ICE)
         s.text(146, 34, "SEEN  $pct%", wander.art.WHITE)
         s.text(146, 46, "RELICS $n/5", wander.art.WHITE)
         s.fill(146, 66, 4, 4, wander.art.RED)
@@ -418,8 +419,8 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         s.text(154, 88, "RELIC", wander.art.ICE)
         s.fill(146, 102, 4, 4, wander.art.LILAC)
         s.text(154, 100, "OTO", wander.art.ICE)
-        s.text(146, 128, "J: JOURNAL", wander.art.STONE)
-        s.text(146, 138, "M: BACK", wander.art.STONE)
+        s.text(146, 131, "J: JOURNAL", wander.art.STONE)
+        s.text(146, 140, "M: BACK", wander.art.STONE)
         return
     }
     if g.mode == .Journal { s.journal(g); return }
@@ -433,13 +434,15 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
     s.gate(g, home.x * TILE - camx, home.y * TILE - camy)
     s.shadows(g, camx, camy)
     s.standing(g, camx, camy)
-    s.weather(g, camx, camy)
+    s.litter(g, camx, camy)
+    s.elements(g, camx, camy)
     s.fog(g, camx, camy)
     if g.guardian is .Some(b) {
         for m in g.motes { s.leafy(wander.art.MOTE, m.x / SUB - camx - 3, m.y / SUB - camy - 3, false, wander.art.GUARDIAN_RAMPS[b.which % 5]) }
     }
     if g.flaring() { s.flash(g.x / SUB - camx, g.y / SUB - camy - 6, g.lantern_rest() - g.flare_wait) }
     s.dusk(g, camx, camy)
+    if !g.is_dark() { s.driven_snow(g, camx, camy) }
     match g.mode {
         .Title => {
             s.banner("WANDER", wander.art.GOLD)

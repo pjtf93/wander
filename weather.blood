@@ -1,0 +1,239 @@
+/// Passing weather. It is worked out from the island's seed and the time played, so it needs no saving.
+namespace wander
+
+@derive(Copy, Eq)
+pub enum Weather { Clear, Rain, Storm, Mist, Wind, Blizzard }
+
+/// One spell of weather lasts a minute.
+pub const SPELL: u64 = 3_600
+/// Ticks for a spell to build up or die away.
+const EASE: u64 = 300
+/// Full strength.
+pub const FULL: i64 = 100
+const STRIKE_EVERY: u64 = 480
+const BOLT: u64 = 20
+
+/// The weather of spell `n`. Every island starts clear.
+pub fn spell(seed: u64, season: Season, n: u64) -> Weather {
+    if n == 0 { return .Clear }
+    let roll = hash((n % 4096).to_i64(), 31, seed + 1100) % 100
+    // Chances out of 100, added up: rain, storm, mist, wind, blizzard. The rest is clear.
+    let odds: [u64; 5] = match season {
+        .Summer => [16, 30, 38, 48, 48],
+        .Autumn => [22, 28, 42, 60, 60],
+        .Winter => [0, 0, 12, 24, 50],
+        .Spring => [28, 34, 44, 56, 56],
+    }
+    if roll < odds[0] { .Rain } else if roll < odds[1] { .Storm } else if roll < odds[2] { .Mist } else if roll < odds[3] { .Wind } else if roll < odds[4] { .Blizzard } else { .Clear }
+}
+
+pub fn Game.weather(g: Game) -> Weather { spell(g.world.seed, g.world.season(), g.play_ticks / SPELL) }
+
+/// How strong the weather is now, 0 to `FULL`.
+pub fn Game.strength(g: Game) -> i64 {
+    let n = g.play_ticks / SPELL
+    let kind = g.weather()
+    if kind == .Clear { return 0 }
+    let into = g.play_ticks % SPELL
+    let left = SPELL - into
+    let season = g.world.season()
+    let full = FULL.to_u64()
+    // Two spells alike run together without a lull.
+    let up = if spell(g.world.seed, season, n - 1) == kind { full } else { std.num.min(into * full / EASE, full) }
+    let down = if spell(g.world.seed, season, n + 1) == kind { full } else { std.num.min(left * full / EASE, full) }
+    std.num.min(up, down).to_i64()
+}
+
+/// The weather as the hero feels it. Shrines are sheltered while a guardian is awake, so fights stay fair.
+pub fn Game.felt(g: Game) -> Weather { if g.guardian is .Some(_) || g.strength() < 50 { .Clear } else { g.weather() } }
+
+pub fn weather_name(w: Weather) -> str {
+    match w { .Clear => "CLEAR SKY", .Rain => "RAIN", .Storm => "THUNDERSTORM", .Mist => "MIST", .Wind => "WINDY", .Blizzard => "BLIZZARD" }
+}
+
+pub fn weather_note(w: Weather) -> str {
+    match w {
+        .Clear => ""
+        .Rain => "RAIN. HUSKS HEAR LESS IN THIS."
+        .Storm => "A STORM. WATCH WHAT THE LIGHTNING SHOWS."
+        .Mist => "MIST. YOU SEE LESS, AND SO DO THE HUSKS."
+        .Wind => "A STRONG WIND. GOOD FOR A RAFT."
+        .Blizzard => "A BLIZZARD. SLOW GOING UNTIL IT PASSES."
+    }
+}
+
+/// 1 when the wind blows east, -1 when it blows west.
+pub fn Game.windward(g: Game) -> i64 { if hash((g.play_ticks / SPELL % 4096).to_i64(), 37, g.world.seed) % 2 == 0 { 1 } else { -1 } }
+
+/// How many tiles the hero sees.
+pub fn Game.sight(g: Game) -> i64 { match g.felt() { .Mist => 3, .Blizzard => 4, _ => 5 } }
+
+/// Changes a stride of `speed` for snow and wind. `dx` is the way the hero is heading.
+pub fn Game.weathered(g: Game, speed: i64, dx: i64) -> i64 {
+    match g.felt() {
+        .Blizzard => if distance2(g.tile(), g.world.spawn) <= 25 { speed } else { speed * 4 / 5 },
+        .Wind => if !g.afloat() || dx == 0 { speed } else if dx == g.windward() { speed + 10 } else { speed - 5 },
+        _ => speed,
+    }
+}
+
+/// How far husks notice, as a share of the usual distance in sixteenths.
+pub fn Game.hush(g: Game) -> i64 { match g.felt() { .Rain | .Storm => 11, .Mist => 9, .Blizzard => 11, _ => 16 } }
+
+/// Ticks since the last lightning bolt, if this is a storm in full swing.
+priv fn Game.since_bolt(g: Game) -> Option<u64> {
+    if g.weather() != .Storm || g.strength() < 60 { return .None }
+    let block = g.play_ticks / STRIKE_EVERY
+    let at = 30 + hash((block % 4096).to_i64(), 41, g.world.seed) % 300
+    let now = g.play_ticks % STRIKE_EVERY
+    if now < at { .None } else { .Some(now - at) }
+}
+
+/// Brightness of the flash, 256 at the strike. One soft fade, never a flicker.
+pub fn Game.bolt(g: Game) -> i64 {
+    if g.since_bolt() is .Some(age) { if age < BOLT { return ((BOLT - age) * 256 / BOLT).to_i64() } }
+    0
+}
+
+/// Announces new weather, and lets lightning show the land around.
+pub fn Game.brew(mut g: Game) {
+    let into = g.play_ticks % SPELL
+    if into == EASE / 2 {
+        let n = g.play_ticks / SPELL
+        let kind = g.weather()
+        if kind != .Clear && spell(g.world.seed, g.world.season(), n - 1) != kind && g.guardian is .None { g.say(weather_note(kind)) }
+    }
+    if g.since_bolt() is .Some(age) {
+        if age == 0 { g.reveal_around(10) }
+        if age == 42 { g.cue(.Thunder) }
+    }
+}
+
+/// Whether birds, crickets and fireflies keep out of sight.
+pub fn Game.is_rough(g: Game) -> bool { g.weather() is .Rain | .Storm | .Blizzard && g.strength() > 20 }
+
+/// How much light the clouds let through, out of 256.
+pub fn Game.clouds(g: Game) -> [i64; 3] {
+    let k = g.strength()
+    let through: [i64; 3] = match g.weather() {
+        .Rain => [196, 208, 228], .Storm => [138, 150, 184], .Mist => [226, 232, 238], .Blizzard => [168, 184, 218], _ => [256, 256, 256],
+    }
+    [256 - (256 - through[0]) * k / FULL, 256 - (256 - through[1]) * k / FULL, 256 - (256 - through[2]) * k / FULL]
+}
+
+/// Loudness of the rain and wind beds, 0 to 1.
+pub fn Game.rain_volume(g: Game) -> f32 {
+    let k = g.strength().to_f32() / 100.0
+    match g.weather() { .Rain => k * 0.5, .Storm => k * 0.85, _ => 0.0 }
+}
+
+pub fn Game.wind_volume(g: Game) -> f32 {
+    let k = g.strength().to_f32() / 100.0
+    match g.weather() { .Wind => k * 0.7, .Blizzard => k, .Storm => k * 0.4, _ => 0.0 }
+}
+
+/// Everything the weather drops, blows or hangs over the land.
+pub fn Screen.elements(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let k = g.strength()
+    if k == 0 { return }
+    match g.weather() {
+        .Clear => {}
+        .Rain => s.rain(g, 70 * k / FULL, camx, camy),
+        .Storm => s.rain(g, 130 * k / FULL, camx, camy),
+        .Mist => s.haze(g, k * 13 / FULL, camx, camy),
+        .Wind => s.gusts(g, 16 * k / FULL, camx, camy),
+        .Blizzard => {
+            s.haze(g, k * 6 / FULL, camx, camy)
+            if g.is_dark() { s.driven_snow(g, camx, camy) }
+        }
+    }
+}
+
+/// A screen position that wraps around but stays with the world.
+priv fn drift(start: u64, moved: i64, cam: i64, span: i64) -> i64 {
+    let v = (start % span.to_u64()).to_i64() + moved - cam
+    ((v % span) + span) % span
+}
+
+priv fn Screen.rain(mut s: Screen, g: Game, count: i64, camx: i64, camy: i64) {
+    let t = g.ticks.to_i64()
+    for i in 0..count {
+        let h = hash(i, 6, 510)
+        let y = drift(h >> 16, t * 5, camy, VIEW_H)
+        let x = drift(h, -t * 2, camx, VIEW_W)
+        for n in 0i64..5 { s.dot(x - n * 2 / 5, y + n, if n < 2 { wander.art.BLUE } else { wander.art.FOAM }) }
+    }
+    // Drops landing: a ring on water, a speck on land.
+    for i in 0..count / 2 {
+        let age = (t + i * 7) % 18
+        let h = hash(i, (t + i * 7) / 18 % 4096, 520)
+        let x = (h % 240).to_i64()
+        let y = ((h >> 16) % 160).to_i64()
+        let wet = g.world.is_water((camx + x) / TILE, (camy + y) / TILE)
+        if age < 4 {
+            s.dot(x, y, wander.art.ICE)
+        } else if age < 10 {
+            let r = if wet { age / 3 } else { 1 }
+            s.dot(x - r, y, wander.art.FOAM)
+            s.dot(x + r, y, wander.art.FOAM)
+        }
+    }
+}
+
+/// Snow flying sideways. By day it is drawn over the clouded light, or white on white would not show.
+pub fn Screen.driven_snow(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    if g.weather() != .Blizzard { return }
+    let count = 210 * g.strength() / FULL
+    let t = g.ticks.to_i64()
+    let way = g.windward()
+    for i in 0..count {
+        let h = hash(i, 7, 530)
+        let fast = 3 + (h >> 40).to_i64() % 3
+        let x = drift(h, t * fast * way, camx, VIEW_W)
+        let y = drift(h >> 16, t * 3 / 2 + wave((t * 2 + i * 31).to_u64()) / 16, camy, VIEW_H)
+        s.dot(x, y, wander.art.WHITE)
+        if fast > 3 { s.dot(x - way, y, wander.art.WHITE) }
+        if fast > 4 { s.dot(x - way * 2, y, wander.art.FROST) }
+    }
+}
+
+/// Curling streaks of air, with whatever the season has lying around.
+priv fn Screen.gusts(mut s: Screen, g: Game, count: i64, camx: i64, camy: i64) {
+    let t = g.ticks.to_i64()
+    let way = g.windward()
+    let ramp = look(g.world.season()).trees
+    for i in 0..count {
+        let h = hash(i, 8, 540)
+        let x = drift(h, t * 4 * way, camx, VIEW_W)
+        let y = drift(h >> 16, wave((t + i * 40).to_u64()) / 6, camy, VIEW_H)
+        if i % 2 == 0 {
+            let color = ramp[h % 3]
+            s.dot(x, y, color + 1)
+            s.dot(x - way, y + (t / 5 + i) % 2, color + 2)
+        } else {
+            for n in 0i64..14 { s.dot(x - n * way, y + wave((t * 3 - n * 9 + i * 50).to_u64()) / 40, if n < 5 { wander.art.WHITE } else { wander.art.ICE }) }
+        }
+    }
+}
+
+const GRAIN: [i64; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+/// Banks of mist, thinner close to the hero. `most` is the densest it gets, out of 16.
+priv fn Screen.haze(mut s: Screen, g: Game, most: i64, camx: i64, camy: i64) {
+    let t = g.ticks
+    let hx = g.x / SUB - camx
+    let hy = g.y / SUB - camy - 6
+    for y in 0..VIEW_H {
+        let wy = (camy + y).to_u64()
+        let density: i64 = 0
+        for x in 0..VIEW_W {
+            if x % 4 == 0 {
+                let wx = (camx + x).to_u64()
+                let bank = wave(wx + t / 3 + wy / 2) + wave(wy * 2 + t / 5 + wx / 3)
+                let away = std.num.min(((x - hx) * (x - hx) + (y - hy) * (y - hy)) / 420, 16)
+                density = most * (bank + 190) / 320 * away / 16
+            }
+            if GRAIN[((y % 4) * 4 + x % 4).to_u64()] < density { s.dot(x, y, if (x + y) % 2 == 0 { wander.art.FROST } else { wander.art.FROST + 1 }) }
+        }
+    }
+}

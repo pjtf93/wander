@@ -37,6 +37,8 @@ pub struct Sound {
     voices: Vec<u32> = []
     next: u64 = 0
     music: u32 = 0
+    rain: u32 = 0
+    wind: u32 = 0
     playing: Option<Tune> = .None
     volume: f32 = 0.0
 }
@@ -48,6 +50,16 @@ priv fn upload(pcm: Vec<i16>) -> u32 needs { OpenAl } {
     OpenAl.gen_buffers(1, mut id)
     OpenAl.buffer_data(id[0], AL_FORMAT_MONO16, pcm.view_of(), (pcm.len() * 2).to_i32(), wander.synth.RATE.to_i32())
     id[0]
+}
+
+/// A source that repeats `pcm` for ever, silent until its gain is raised.
+priv fn endless(pcm: Vec<i16>) -> u32 needs { OpenAl } {
+    let id = source()
+    OpenAl.source_f(id, AL_GAIN, 0.0)
+    OpenAl.source_i(id, AL_LOOPING, 1)
+    OpenAl.source_i(id, AL_BUFFER, upload(pcm).to_i32())
+    OpenAl.play(id)
+    id
 }
 
 priv fn source() -> u32 needs { OpenAl } {
@@ -69,6 +81,8 @@ pub fn Sound.open() -> Sound needs { OpenAl } {
     for c in CUES { s.effects.push(upload(effect(c))) }
     for t in TUNES { s.songs.push(upload(wander.synth.play(song(t)))) }
     for _ in 0..VOICES { s.voices.push(source()) }
+    s.rain = endless(bed(true))
+    s.wind = endless(bed(false))
     s.music = source()
     OpenAl.source_i(s.music, AL_LOOPING, 1)
     s
@@ -76,7 +90,7 @@ pub fn Sound.open() -> Sound needs { OpenAl } {
 
 pub fn Sound.close(mut s: Sound) needs { OpenAl } {
     if s.context != 0 {
-        OpenAl.stop(s.music)
+        for id in [s.music, s.rain, s.wind] { OpenAl.stop(id) }
         let _ = OpenAl.make_current(0)
         OpenAl.destroy_context(s.context)
         s.context = 0
@@ -104,6 +118,9 @@ pub fn Sound.follow(mut s: Sound, g: Game) needs { OpenAl } {
             OpenAl.play(v)
         }
     }
+    let outdoors: f32 = if g.mode is .Title | .Ending { 0.0 } else { 0.45 }
+    OpenAl.source_f(s.rain, AL_GAIN, g.rain_volume() * outdoors)
+    OpenAl.source_f(s.wind, AL_GAIN, g.wind_volume() * outdoors)
     let want = g.tune()
     let same = s.playing == .Some(want)
     let goal: f32 = if !same || g.quiet > 0 { 0.0 } else if g.mode is .Talk | .Map | .Shop | .Journal { MUSIC_VOLUME * 0.55 } else { MUSIC_VOLUME }

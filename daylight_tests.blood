@@ -36,10 +36,10 @@ test "the sky never jumps and returns to plain daylight" {
 
 test "daylight leaves every colour as it was, and lamps never darken" {
     let tints: Vec<u32> = []
-    wander.mix_tints(0, mut tints)
+    wander.mix_tints(wander.sky(0), 0, mut tints)
     let n = wander.art.PALETTE.len()
     for i in 0..tints.len() { assert tints[i] == wander.art.PALETTE[i % n] }
-    wander.mix_tints(wander.NIGHT, mut tints)
+    wander.mix_tints(wander.sky(wander.NIGHT), 0, mut tints)
     assert tints.len() == n * 9
     let white = wander.art.WHITE.to_u64()
     for level in 1u64..8 { assert tints[level * n + white] & 255 >= tints[(level - 1) * n + white] & 255 }

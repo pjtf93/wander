@@ -53,7 +53,7 @@ pub fn ice_pixel(wx: i64, wy: i64) -> u8 {
 }
 
 /// Leaves in autumn, petals in spring, snow in winter. They wrap around the screen but drift with the world.
-pub fn Screen.weather(mut s: Screen, g: Game, camx: i64, camy: i64) {
+pub fn Screen.litter(mut s: Screen, g: Game, camx: i64, camy: i64) {
     let season = g.world.season()
     if season == .Summer { return }
     let snow = season == .Winter

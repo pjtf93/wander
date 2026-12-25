@@ -38,9 +38,9 @@ pub fn sky(clock: u64) -> [i64; 3] {
     blend(sunrise, day, clock - DAWN - half, half)
 }
 
-/// Fills `out` with the palette at every light level, then once untouched for `PLAIN`.
-pub fn mix_tints(clock: u64, mut out: Vec<u32>) {
-    let dim = sky(clock)
+/// Fills `out` with the palette at every light level, then once untouched for `PLAIN`. `dim` is the light
+/// let through, and `glare` bleaches everything towards white, both out of 256.
+pub fn mix_tints(dim: [i64; 3], glare: i64, mut out: Vec<u32>) {
     let lamp: [i64; 3] = [256, 238, 200]
     let n = wander.art.PALETTE.len()
     out.clear()
@@ -53,7 +53,8 @@ pub fn mix_tints(clock: u64, mut out: Vec<u32>) {
                 let full = std.num.max(lamp[c], dim[c])
                 let part = dim[c] + (full - dim[c]) * level.to_i64() / (LEVELS - 1).to_i64()
                 let value = ((rgb >> (16 - c.to_u32() * 8)) & 255).to_i64()
-                mixed = mixed * 256 + (value * part / 256).to_u32()
+                let shown = value * part / 256
+                mixed = mixed * 256 + (shown + (255 - shown) * glare / 256).to_u32()
             }
             out.push(mixed)
         }
@@ -87,8 +88,15 @@ priv fn Screen.glow_at(mut s: Screen, c: Spot, camx: i64, camy: i64, r: i64) {
 
 /// Puts the drawn world under the sky of this hour. Anything drawn afterwards stays `PLAIN`.
 pub fn Screen.dusk(mut s: Screen, g: Game, camx: i64, camy: i64) {
-    if g.clock < DUSK { return }
-    mix_tints(g.clock, mut s.tints)
+    let bolt = g.bolt()
+    let clouds = g.clouds()
+    if g.clock < DUSK && bolt == 0 && clouds[0] == 256 && clouds[2] == 256 { return }
+    let dim = sky(g.clock)
+    for c in 0..3 {
+        dim[c] = dim[c] * clouds[c] / 256
+        dim[c] += (256 - dim[c]) * bolt / 256
+    }
+    mix_tints(dim, bolt * 90 / 256, mut s.tints)
     for i in 0..s.light.len() { s.light[i] = 0 }
     let flicker = wave(g.ticks * 5) / 32
     let hx = g.x / SUB - camx
@@ -112,7 +120,7 @@ pub fn Screen.dusk(mut s: Screen, g: Game, camx: i64, camy: i64) {
     }
     if !g.is_dark() { return }
     for h in g.husks { s.eyes(g, h, camx, camy) }
-    if g.world.season() is .Summer | .Spring { s.fireflies(g, camx, camy) }
+    if g.world.season() is .Summer | .Spring && !g.is_rough() { s.fireflies(g, camx, camy) }
 }
 
 /// Husk eyes shine in the dark, before the husk itself can be seen.
@@ -162,7 +170,7 @@ pub fn Game.pass_time(mut g: Game) {
     if g.clock == DUSK { g.cue(.Evening); g.say("IT IS GETTING DARK. MAREN KEEPS A FIRE.") }
     if g.clock == NIGHT { g.cue(.Owl) }
     if g.clock == DAWN { g.cue(.Morning) }
-    if g.guardian is .Some(_) || g.play_ticks % 60 != 0 { return }
+    if g.guardian is .Some(_) || g.play_ticks % 60 != 0 || g.is_rough() { return }
     let r = hash((g.play_ticks / 60).to_i64() % 4096, 4, g.world.seed + 950)
     let winter = g.world.season() == .Winter
     if g.is_dark() {

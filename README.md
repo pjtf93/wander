@@ -22,6 +22,9 @@ in spring, four islands later; after that you can keep wandering. In winter you 
 
 A white fox lives near each camp. Follow it, and it digs up what earlier Wanderers left behind.
 
+The weather changes as you go. Rain and mist hide you from husks, lightning lights up the land around you,
+a strong wind speeds up the raft, and a blizzard slows you down.
+
 A day lasts four minutes. After dark husks see further and move faster, but acorns glimmer; sit with Maren
 to sleep until morning.
 
@@ -37,7 +40,7 @@ to sleep until morning.
 
 `world.blood` makes the island, `game.blood`, `husks.blood`, `guardians.blood`, `trade.blood` and `whitefox.blood` hold the rules, `story.blood`
 has every line of dialogue, `save.blood` reads and writes the save file, `render.blood`, `figures.blood`,
-`seasons.blood`, `daylight.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
+`seasons.blood`, `weather.blood`, `daylight.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
 existing folder. `synth.blood` turns arithmetic into sound, `tunes.blood` holds the music and
 effects, and `speaker.blood` plays them through OpenAL. Tests: `blood test`.
 

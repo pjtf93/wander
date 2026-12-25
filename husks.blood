@@ -53,6 +53,7 @@ pub fn Game.step_husks(mut g: Game) {
     let lit = g.flaring()
     let hidden = peaceful(g.world, g.x, g.y)
     let night = g.is_night()
+    let hush = g.hush()
     for i in 0..g.husks.len() {
         let h = g.husks[i]
         let ax = g.x - h.x
@@ -69,7 +70,7 @@ pub fn Game.step_husks(mut g: Game) {
             g.husks[i] = h
             continue
         }
-        let range = if h.chasing { FORGET } else if night { NOTICE * 4 / 3 } else { NOTICE }
+        let range = if h.chasing { FORGET } else { (if night { NOTICE * 4 / 3 } else { NOTICE }) * hush / 16 }
         let was = h.chasing
         h.chasing = !hidden && d2 < range * range
         if h.chasing && !was { g.cue(.Notice) }

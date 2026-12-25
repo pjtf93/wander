@@ -6,7 +6,6 @@ pub const SUB: i64 = 16
 pub const TILE: i64 = 16
 const SPEED: i64 = 22
 const SPEED_DIAGONAL: i64 = 16
-const SIGHT: i64 = 5
 
 @derive(Copy, Eq)
 pub enum Mode { Title, Play, Talk, Shop, Map, Journal, Won, Ending }
@@ -156,11 +155,14 @@ pub fn Game.say(mut g: Game, text: str) {
     g.message_left = 240
 }
 
-pub fn Game.reveal(mut g: Game) {
+pub fn Game.reveal(mut g: Game) { g.reveal_around(g.sight()) }
+
+/// Lifts the fog within `r` tiles of the hero.
+pub fn Game.reveal_around(mut g: Game, r: i64) {
     let t = g.tile()
-    for dy in -SIGHT..(SIGHT + 1) {
-        for dx in -SIGHT..(SIGHT + 1) {
-            if dx * dx + dy * dy <= SIGHT * SIGHT + 2 && inside(t.x + dx, t.y + dy) {
+    for dy in -r..(r + 1) {
+        for dx in -r..(r + 1) {
+            if dx * dx + dy * dy <= r * r + 2 && inside(t.x + dx, t.y + dy) {
                 g.seen[at(t.x + dx, t.y + dy)] = true
             }
         }
@@ -183,7 +185,7 @@ priv fn Game.walk(mut g: Game) {
     g.walking = dx != 0 || dy != 0
     if !g.walking { return }
     if dx > 0 { g.facing = .Right } else if dx < 0 { g.facing = .Left } else if dy < 0 { g.facing = .Up } else { g.facing = .Down }
-    let speed = if dx != 0 && dy != 0 { SPEED_DIAGONAL } else { SPEED }
+    let speed = g.weathered(if dx != 0 && dy != 0 { SPEED_DIAGONAL } else { SPEED }, dx)
     // Each axis on its own, so walls are slid along rather than stuck to.
     if g.can_stand(g.x + dx * speed, g.y) { g.x += dx * speed }
     if g.can_stand(g.x, g.y + dy * speed) { g.y += dy * speed }
@@ -326,6 +328,7 @@ pub fn Game.step(mut g: Game) {
     g.play_ticks += 1
     g.total_ticks += 1
     g.pass_time()
+    g.brew()
     if g.play_ticks % 600 == 0 { g.save_due = true }
     if g.message_left > 0 { g.message_left -= 1 }
     g.walk()

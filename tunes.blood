@@ -46,13 +46,13 @@ pub enum Cue {
     Hum, Acorn, Relic, Chest, Page, Cursor, Buy, Refuse
     Wake, Spark, Charge, Tired, Soothe, Calm, Gate
     TalkMaren, TalkOto, TalkOren, TalkStone
-    Evening, Morning, Owl, Cricket, Bird, Yip, Keepsake
+    Evening, Morning, Owl, Cricket, Bird, Yip, Keepsake, Thunder
 }
 
-pub const CUES: [Cue; 36] = [
+pub const CUES: [Cue; 37] = [
     .StepSoft, .StepSnow, .StepStone, .Paddle, .Flare, .Dry, .Notice, .Doze, .Hurt, .Fall,
     .Hum, .Acorn, .Relic, .Chest, .Page, .Cursor, .Buy, .Refuse, .Wake, .Spark, .Charge, .Tired, .Soothe, .Calm, .Gate,
-    .TalkMaren, .TalkOto, .TalkOren, .TalkStone, .Evening, .Morning, .Owl, .Cricket, .Bird, .Yip, .Keepsake,
+    .TalkMaren, .TalkOto, .TalkOren, .TalkStone, .Evening, .Morning, .Owl, .Cricket, .Bird, .Yip, .Keepsake, .Thunder,
 ]
 
 /// Notes one after another, `gap` milliseconds apart.
@@ -144,6 +144,11 @@ pub fn effect(c: Cue) -> Vec<i16> {
             m
         }
         .Keepsake => run("G4 D5 B4 G5", 170, 1000, 0.20, .Triangle),
+        .Thunder => {
+            let m = one(wander.synth.Tone { ms: 2600, from: 260.0, to: 60.0, volume: 0.50, wave: .Noise, attack: 60 })
+            wander.synth.add(mut m, wander.synth.Tone { at: 350, ms: 1900, from: 58.0, to: 34.0, volume: 0.30, attack: 200 })
+            m
+        }
         .Bird => {
             let m = wander.synth.silence(620)
             wander.synth.add(mut m, wander.synth.Tone { ms: 110, from: 2300.0, to: 3100.0, volume: 0.06, attack: 12 })
@@ -153,6 +158,32 @@ pub fn effect(c: Cue) -> Vec<i16> {
         }
     }
     wander.synth.finish(mix)
+}
+
+/// A seamless four-second bed of rain or wind.
+pub fn bed(rain: bool) -> Vec<i16> {
+    let n = wander.synth.RATE * 4
+    let out: Vec<f32> = wander.synth.silence(4000)
+    let slow: f32 = 0.0
+    let slower: f32 = 0.0
+    // Twice round the loop, so the filters have settled where it joins.
+    for i in 0..n * 2 {
+        let k = i % n
+        let raw = (hash(k.to_i64(), 2, 88) % 2048).to_f32() / 1024.0 - 1.0
+        if rain {
+            slow += (raw - slow) * 0.42
+            slower += (slow - slower) * 0.05
+            // Now and then a heavier drop.
+            let drop: f32 = if hash((k / 90).to_i64(), 3, 89) % 9 == 0 { 1.7 } else { 1.0 }
+            out[k] = (slow - slower) * 0.34 * drop
+        } else {
+            let swell = 0.55 + wave(k * 512 / n).to_f32() / 64.0 * 0.28 + wave(k * 1280 / n).to_f32() / 64.0 * 0.15
+            slow += (raw - slow) * (0.03 + swell * 0.05)
+            slower += (slow - slower) * 0.12
+            out[k] = slower * swell * 2.4
+        }
+    }
+    wander.synth.finish(out)
 }
 
 /// Remembers a sound for the window to play. The same one twice in a frame is one sound.

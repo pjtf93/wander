@@ -1,0 +1,151 @@
+namespace wander.weather_tests
+
+priv fn started(seed: u64) -> wander.Game {
+    let g = wander.Game.new(seed)
+    g.confirm()
+    g.skip_talk()
+    g.husks = []
+    g
+}
+
+/// Jumps to the middle of a spell of `w`.
+priv fn find(mut g: wander.Game, w: wander.Weather) {
+    for n in 1u64..600 {
+        if wander.spell(g.world.seed, g.world.season(), n) == w {
+            g.play_ticks = n * wander.SPELL + wander.SPELL / 2
+            return
+        }
+    }
+    assert false
+}
+
+test "each season has its own weather, and every island starts clear" {
+    let seasons: [wander.Season; 4] = [.Summer, .Autumn, .Winter, .Spring]
+    for s in seasons {
+        let clear: u64 = 0
+        for seed in 1u64..20 {
+            assert wander.spell(seed, s, 0) == .Clear
+            for n in 1u64..100 {
+                let w = wander.spell(seed, s, n)
+                if w == .Clear { clear += 1 }
+                if s == .Winter { assert !(w is .Rain | .Storm) } else { assert w != .Blizzard }
+            }
+        }
+        // Between a third and two thirds of the time.
+        assert clear > 620 && clear < 1260
+    }
+}
+
+test "weather builds up and dies away without jumps" {
+    for seed in 7u64..11 {
+        let g = started(seed)
+        let last: i64 = 0
+        for t in 0u64..wander.SPELL * 12 {
+            g.play_ticks = t
+            let k = g.strength()
+            assert k >= 0 && k <= wander.FULL
+            assert k - last <= 1 && last - k <= 1
+            last = k
+        }
+    }
+}
+
+test "mist and blizzards shorten sight, and rain hushes footsteps" {
+    let g = started(7)
+    assert g.sight() == 5 && g.hush() == 16
+    find(mut g, .Mist)
+    assert g.sight() == 3 && g.hush() < 16
+    find(mut g, .Rain)
+    assert g.sight() == 5 && g.hush() < 16
+    let w = started(9)
+    find(mut w, .Blizzard)
+    assert w.sight() == 4
+}
+
+test "a blizzard slows the hero but never below a husk" {
+    let g = started(9)
+    let (x, y) = wander.center(g.world.relics[0])
+    g.x = x
+    g.y = y
+    find(mut g, .Blizzard)
+    let straight = g.weathered(22, 1)
+    assert straight < 22 && straight > 15
+    assert g.weathered(16, 1) > 11
+}
+
+test "wind helps a raft one way and hinders it the other" {
+    let g = started(7)
+    find(mut g, .Wind)
+    assert g.weathered(22, 1) == 22
+    let c = g.world.islets[0]
+    let (x, y) = wander.center(wander.Spot { x: c.x, y: c.y + 3 })
+    g.x = x
+    g.y = y
+    assert g.afloat()
+    let way = g.windward()
+    assert g.weathered(22, way) > 22 && g.weathered(22, -way) < 22
+}
+
+test "guardians fight in shelter" {
+    let g = started(7)
+    find(mut g, .Mist)
+    let (x, y) = wander.center(g.world.relics[0])
+    g.x = x
+    g.y = y
+    g.step()
+    assert g.guardian is .Some(_)
+    assert g.felt() == .Clear && g.sight() == 5
+}
+
+test "lightning shows the land and thunder follows, never in quick flashes" {
+    let g = started(7)
+    find(mut g, .Storm)
+    let before = g.explored()
+    let strikes: u64 = 0
+    let gap: u64 = 1000
+    let shortest: u64 = 1000
+    let thunder: u64 = 0
+    let last: i64 = 0
+    for _ in 0..1400 {
+        g.step()
+        let b = g.bolt()
+        gap += 1
+        if b > last { strikes += 1; shortest = std.num.min(shortest, gap); gap = 0 }
+        if g.cues.contains(.Thunder) { thunder += 1 }
+        g.cues.clear()
+        last = b
+    }
+    assert strikes >= 2 && thunder >= 2
+    // More than two seconds between flashes.
+    assert shortest > 120
+    assert g.explored() > before
+}
+
+test "every kind of weather draws, by day and by night" {
+    let s = wander.Screen.new()
+    for seed in 7u64..11 {
+        let g = started(seed)
+        for n in 1u64..30 {
+            g.play_ticks = n * wander.SPELL + wander.SPELL / 2
+            g.clock = if n % 2 == 0 { 100 } else { wander.NIGHT + 100 }
+            s.draw(g)
+            for i in 0..s.px.len() { assert s.px[i].to_u64() < wander.art.PALETTE.len() && s.light[i] <= wander.PLAIN }
+        }
+    }
+}
+
+test "forecasts fit and beds loop cleanly" {
+    let all: [wander.Weather; 6] = [.Clear, .Rain, .Storm, .Mist, .Wind, .Blizzard]
+    for w in all {
+        assert wander.weather_name(w).len() <= 15
+        assert wander.wrap(wander.weather_note(w), 36).len() <= 2
+    }
+    for rain in [true, false] {
+        let pcm = wander.bed(rain)
+        let top: i64 = 0
+        for v in pcm { top = std.num.max(top, v.to_i64()) }
+        assert top > 3000 && top < 31000
+        let step = pcm[0].to_i64() - pcm[pcm.len() - 1].to_i64()
+        assert step < 9000 && step > -9000
+    }
+}

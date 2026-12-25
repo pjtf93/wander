@@ -187,6 +187,14 @@ priv fn Game.warp(mut g: Game, s: Spot) {
     for _ in 0..3 { g.step() }
 }
 
+/// Skips to the middle of the island's next spell of `w`; stays put if there is none.
+priv fn Game.await_weather(mut g: Game, w: Weather) -> bool {
+    for n in 1u64..400 {
+        if spell(g.world.seed, g.world.season(), n) == w { g.play_ticks = n * SPELL + SPELL / 2; return true }
+    }
+    false
+}
+
 priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
     let sh = ui.Window.open(WIN_W, WIN_H, "Wander", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
     if !sh.is_open() { return 2 }
@@ -281,6 +289,18 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
         app.game.skip_talk()
         ok = shot(mut sh, app, mut screen, mut pixels, "$dir/hour$i.png") && ok
     }
+    app.game.clock = 1000
+    let spots = app.game.world.acorns.clone()
+    for i in 0..5 {
+        let kinds: [Weather; 5] = [.Rain, .Storm, .Mist, .Wind, .Blizzard]
+        if !app.game.await_weather(kinds[i]) { continue }
+        app.game.warp(Spot { x: spots[i + 1].x, y: spots[i + 1].y + 1 })
+        app.game.skip_talk()
+        app.game.safe = 900
+        for _ in 0..500 { if i == 1 && app.game.bolt() == 0 { app.game.step() } }
+        ok = shot(mut sh, app, mut screen, mut pixels, "$dir/weather$i.png") && ok
+    }
+    app.game.play_ticks = 1000
     let dark = app.game.husks[3]
     app.game.clock = NIGHT + 900
     app.game.warp(Spot { x: dark.x / (TILE * SUB) + 4, y: dark.y / (TILE * SUB) })
