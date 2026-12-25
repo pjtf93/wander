@@ -2,7 +2,7 @@
 namespace wander
 
 @derive(Copy, Eq)
-pub enum Speaker { Maren, Stone, Oto, Diary, Oren, Keepsake }
+pub enum Speaker { Maren, Stone, Oto, Diary, Oren, Keepsake, Carving, Vault }
 
 /// One page of a conversation.
 pub struct Line { pub who: Speaker, pub text: str }
@@ -22,6 +22,7 @@ pub fn intro(chapter: u64, season: Season) -> Vec<str> {
             "FIVE RELICS TURNED THE SEASONS. SOMEONE TOOK THEM FROM THE GATE AND HID THEM.",
             "BRING THEM HOME. THE OLD STONES HUM, AND THEY KNOW THE WAY.",
             "EACH SHRINE HAS A GUARDIAN. LET IT TIRE ITSELF OUT, THEN SHOW IT YOUR LIGHT.",
+            "IF YOU FIND A CAVE, TAKE CARE. I HAVE NEVER SEEN THE BOTTOM OF ONE.",
             "MIND THE HUSKS. RAISE YOUR LANTERN WITH SPACE AND THEY FALL ASLEEP.",
             "AND IF YOU FALL, I WILL CARRY YOU BACK. I ALWAYS DO.",
         ]
@@ -137,6 +138,28 @@ pub fn keepsake_text(chapter: u64, i: u64) -> str {
         "A NAME TAG, STILL BLANK. THE FOX PUSHES IT TOWARDS YOU AND WAITS."
     ]
     if chapter * 3 + i < 12 { all[chapter * 3 + i].clone() } else { "ONLY ACORNS THIS TIME. THE FOX LOOKS VERY PLEASED WITH ITSELF." }
+}
+
+/// What the first Wanderer cut into the vault walls, one on each island.
+pub fn carving(chapter: u64) -> str {
+    let all: [str; 4] = [
+        "THE FIRST WINTER WOULD NOT END. SO WE BUILT A GATE AND ASKED THE YEAR TO WALK THROUGH."
+        "IT WALKED, BUT IT WANTED COMPANY. I SAID I WOULD GO WITH IT. SOMEONE HAD TO."
+        "THE GATE IS NO THIEF. IT CARRIES WHAT WE CANNOT HOLD. WE FORGOT TO ASK FOR IT BACK."
+        "YOU CAME DOWN INTO THE DARK AND BROUGHT A LIGHT. THAT WAS ALWAYS THE WHOLE TRICK."
+    ]
+    if chapter < 4 { all[chapter].clone() } else { "THIS WALL IS BARE. SOMEONE HAS LEFT ROOM FOR YOU." }
+}
+
+/// The `n`th vault's gift.
+pub fn treasure(n: u64) -> str {
+    match n {
+        1 => "AN EMBER LENS. YOUR LANTERN'S FLASH REACHES FURTHER NOW.",
+        2 => "STOUT BOOTS, HARDLY WORN. YOU WALK A LITTLE FASTER.",
+        3 => "A HUSHED CLOAK. HUSKS WILL NOTICE YOU LATER.",
+        4 => "A FLASK OF OLD OIL. HUSKS SLEEP TWICE AS LONG IN ITS LIGHT.",
+        _ => "NOTHING BUT ACORNS, AND ONE VERY PROUD SPIDER.",
+    }
 }
 
 /// The end of the story, at the last gate.

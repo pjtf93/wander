@@ -1,0 +1,196 @@
+namespace wander.cave_tests
+
+priv fn started(seed: u64) -> wander.Game {
+    let g = wander.Game.new(seed)
+    g.confirm()
+    g.skip_talk()
+    g
+}
+
+priv fn put(mut g: wander.Game, s: wander.Spot) {
+    let (x, y) = wander.center(s)
+    g.x = x
+    g.y = y
+}
+
+test "every island has a cave mouth that can be walked to and cuts nothing off" {
+    for seed in 1u64..80 {
+        let w = wander.World.generate(seed)
+        assert w.prop_at(w.mouth.x, w.mouth.y) == .Mouth
+        let open = w.reachable(w.spawn)
+        assert open[wander.at(w.mouth.x, w.mouth.y)]
+        assert open[wander.at(w.mouth.x, w.mouth.y + 1)]
+        for r in w.relics { assert open[wander.at(r.x, r.y)] }
+        for a in w.acorns { assert open[wander.at(a.x, a.y)] }
+        for h in w.hollows { assert open[wander.at(h.x, h.y)] }
+        assert open[wander.at(w.den.x, w.den.y)] && open[wander.at(w.trader.x, w.trader.y + 1)]
+    }
+}
+
+test "in every cave the braziers can be reached, and the vault only once they burn" {
+    for seed in 1u64..80 {
+        let c = wander.dig_cave(seed)
+        let open = c.world.reachable(c.world.spawn)
+        assert c.braziers.len() == wander.BRAZIERS
+        for b in c.braziers { assert open[wander.at(b.x, b.y + 1)] }
+        assert open[wander.at(c.door.x, c.door.y + 1)]
+        assert !open[wander.at(c.chest.x, c.chest.y + 1)]
+        c.world.props[wander.at(c.door.x, c.door.y)] = .Nothing
+        let after = c.world.reachable(c.world.spawn)
+        assert after[wander.at(c.chest.x, c.chest.y + 1)]
+        assert c.husks.len() >= 3
+        // Nothing opens onto the edge of the grid.
+        for i in 0i64..wander.SIZE { assert !c.world.walkable(i, 0) && !c.world.walkable(0, i) }
+    }
+}
+
+/// Walks beside brazier `i` and raises the lantern, however often it falls.
+priv fn kindle(mut g: wander.Game, i: u64) -> bool {
+    let b = g.cave.braziers[i]
+    for _ in 0..40 {
+        if !g.below { if !enter(mut g) { return false } }
+        let _ = wander.game_tests.walk_to(mut g, wander.Spot { x: b.x, y: b.y + 1 })
+        for _ in 0..120 { g.flare(); g.step(); g.skip_talk() }
+        if g.cave.lit[i] { return true }
+    }
+    false
+}
+
+priv fn enter(mut g: wander.Game) -> bool {
+    let m = g.world.mouth
+    let _ = wander.game_tests.walk_to(mut g, wander.Spot { x: m.x, y: m.y + 1 })
+    g.held = wander.Held { up: true }
+    for _ in 0..90 { if !g.below { g.step(); g.skip_talk() } }
+    g.held = wander.Held {}
+    g.below
+}
+
+test "the whole cave can be played on foot" {
+    for seed in 7u64..11 {
+        let g = started(seed)
+        assert enter(mut g)
+        for i in 0u64..3 { assert kindle(mut g, i) }
+        for _ in 0..20 {
+            if !g.below { assert enter(mut g) }
+            let c = g.cave.chest
+            if !g.cave.emptied { let _ = wander.game_tests.walk_to(mut g, wander.Spot { x: c.x, y: c.y + 2 }); g.held = wander.Held { up: true }; for _ in 0..20 { g.step(); g.skip_talk() }; g.held = wander.Held {} }
+        }
+        assert g.cave.emptied && g.deep == 1 && g.acorns >= 15
+        // And back out into the open.
+        if g.below {
+            let out = g.world.spawn
+            let _ = wander.game_tests.walk_to(mut g, wander.Spot { x: out.x, y: out.y - 1 })
+            g.held = wander.Held { down: true }
+            for _ in 0..90 { if g.below { g.step(); g.skip_talk() } }
+        }
+        assert !g.below
+        assert g.world.relics.len() == wander.RELICS
+    }
+}
+
+test "an opening one tile wide lets the hero in from either side of its middle" {
+    for off in [-7i64, -5, 0, 5, 7] {
+        let g = started(8)
+        g.husks = []
+        let m = g.world.mouth
+        put(mut g, wander.Spot { x: m.x, y: m.y + 1 })
+        g.x += off * wander.SUB
+        g.held = wander.Held { up: true }
+        for _ in 0..60 { if !g.below { g.step(); g.skip_talk() } }
+        assert g.below
+    }
+}
+
+test "going down and up leaves the island as it was" {
+    let g = started(7)
+    let seen = g.seen.clone()
+    let ground = g.world.ground.clone()
+    let husks = g.husks.len()
+    g.descend()
+    assert g.below && g.world.relics.len() == 0 && g.husks.len() != husks
+    for _ in 0..200 { g.step(); g.skip_talk() }
+    g.ascend()
+    assert g.world.ground == ground && g.husks.len() == husks
+    for i in 0..seen.len() { if seen[i] { assert g.seen[i] } }
+    let m = g.world.mouth
+    assert g.tile() == wander.Spot { x: m.x, y: m.y + 1 }
+}
+
+test "falling below wakes the hero at camp" {
+    let g = started(7)
+    g.descend()
+    g.hearts = 1
+    g.hurt(1000, 0)
+    assert !g.below && g.tile() == g.world.spawn && g.mode == .Talk
+}
+
+test "no weather, camp or raft underground" {
+    let g = started(7)
+    g.raft = true
+    for n in 1u64..200 {
+        if wander.spell(7, .Summer, n) == .Storm { g.play_ticks = n * wander.SPELL + 1800; break }
+    }
+    assert g.weather() == .Storm
+    g.descend()
+    assert g.weather() == .Clear && g.strength() == 0 && g.bolt() == 0
+    assert g.tune() == .Deep
+    // Space by the way out raises the lantern; there is no Maren here.
+    g.confirm()
+    assert g.mode == .Play && g.flaring()
+    let b = g.cave.braziers[0]
+    let (x, y) = wander.center(wander.Spot { x: b.x + 2, y: b.y + 2 })
+    assert !g.can_stand(x, y)
+}
+
+test "the cave is saved, and a game saved inside resumes at the mouth" {
+    let g = started(7)
+    g.descend()
+    g.husks = []
+    put(mut g, wander.Spot { x: g.cave.braziers[1].x, y: g.cave.braziers[1].y + 1 })
+    g.reveal()
+    g.flare()
+    g.step()
+    assert g.lit_count() == 1
+    g.deep = 2
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert !b.below && b.lit_count() == 1 && b.cave.lit[1] && b.deep == 2
+    assert b.tile() == wander.Spot { x: b.world.mouth.x, y: b.world.mouth.y + 1 }
+    assert b.explored() < 10
+    b.descend()
+    assert b.seen[wander.at(g.cave.braziers[1].x, g.cave.braziers[1].y)]
+    // With every fire lit, the door is open after loading too.
+    for i in 0u64..3 { g.cave.lit[i] = true }
+    let .Some(c) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert c.cave.world.walkable(c.cave.door.x, c.cave.door.y)
+}
+
+test "each vault makes the hero stronger, and it carries over" {
+    let g = started(7)
+    let reach = g.flare_reach()
+    let quiet = g.hush()
+    assert g.stride(22) == 22 && g.nap(100) == 100
+    g.deep = 4
+    assert g.flare_reach() > reach && g.stride(22) == 24 && g.hush() < quiet && g.nap(100) == 200
+    g.mode = .Won
+    g.confirm()
+    assert g.deep == 4 && !g.cave.emptied && g.lit_count() == 0
+}
+
+test "cave words fit, and the cave draws in every state" {
+    for c in 0u64..5 { assert wander.wrap(wander.carving(c), wander.PAGE_WIDTH).len() <= 3 }
+    for n in 1u64..6 { assert wander.wrap(wander.treasure(n), wander.PAGE_WIDTH).len() <= 3 }
+    let s = wander.Screen.new()
+    let g = started(9)
+    g.descend()
+    for i in 0u64..3 {
+        put(mut g, wander.Spot { x: g.cave.braziers[i].x, y: g.cave.braziers[i].y + 1 })
+        g.reveal()
+        s.draw(g)
+        g.cave.lit[i] = true
+        s.draw(g)
+        g.toggle_map()
+        s.draw(g)
+        g.toggle_map()
+    }
+    for p in s.px { assert p.to_u64() < wander.art.PALETTE.len() }
+}

@@ -1,0 +1,359 @@
+/// The cave under each island: a dark place of its own with three cold braziers and a sealed vault.
+/// Going down swaps it with the surface, so walking, husks and the lantern work the same in both.
+namespace wander
+
+pub const BRAZIERS: u64 = 3
+const LOOT_ACORNS: u64 = 15
+/// Husks lose the hero this close to a lit brazier, in tiles squared.
+const HEARTH: i64 = 18
+const MIDDLE: i64 = 64
+
+pub struct Cave {
+    /// Whichever world the hero is not in: the cave by day, the island while below.
+    pub world: World
+    pub seen: Vec<bool>
+    pub husks: Vec<Husk>
+    pub braziers: Vec<Spot>
+    pub lit: Vec<bool>
+    pub door: Spot
+    pub chest: Spot
+    pub emptied: bool = false
+}
+
+// The way in
+
+/// Opens a cave mouth in a cliff facing south, or builds a small mound for one where no cliff will do.
+pub fn World.place_cave(mut w: World, open: Vec<bool>) {
+    for natural in [true, false] {
+        for t in 0i64..6000 {
+            let h = hash(t, 43, w.seed + 1200)
+            let c = Spot { x: 5 + (h % 118).to_i64(), y: 5 + ((h >> 20) % 117).to_i64() }
+            let d = distance2(c, w.spawn)
+            let far: i64 = 30 + t / 60
+            if d < 120 || d > far * far || !open[at(c.x, c.y + 1)] || !w.walkable(c.x, c.y + 1) || !w.far_from_places(c, 5) { continue }
+            if natural {
+                let cliff = w.ground_at(c.x, c.y) == .Rock && w.ground_at(c.x - 1, c.y) == .Rock && w.ground_at(c.x + 1, c.y) == .Rock && w.ground_at(c.x, c.y - 1) == .Rock
+                if !cliff { continue }
+            } else {
+                if !w.vacant(c) { continue }
+                for dy in -1i64..1 {
+                    for dx in -1i64..2 {
+                        w.ground[at(c.x + dx, c.y + dy)] = .Rock
+                        w.props[at(c.x + dx, c.y + dy)] = .Nothing
+                    }
+                }
+            }
+            w.ground[at(c.x, c.y)] = .Ruin
+            w.props[at(c.x, c.y)] = .Mouth
+            w.mouth = c
+            return
+        }
+    }
+}
+
+/// True when a mound on `c` leaves a way round and buries nothing.
+priv fn World.vacant(w: World, c: Spot) -> bool {
+    for dy in -2i64..3 {
+        for dx in -2i64..3 { if !w.walkable(c.x + dx, c.y + dy) { return false } }
+    }
+    for a in w.acorns { if distance2(a, c) < 10 { return false } }
+    for a in w.hollows { if distance2(a, c) < 16 { return false } }
+    distance2(w.den, c) >= 16 && distance2(w.trader, c) >= 25
+}
+
+// The cave itself
+
+priv fn World.dig(mut w: World, x: i64, y: i64) { if inside(x, y) { w.ground[at(x, y)] = .Cavern } }
+
+/// A ragged round room, open for at least five tiles around `c`.
+priv fn World.dig_room(mut w: World, c: Spot) {
+    for dy in -7i64..8 {
+        for dx in -7i64..8 {
+            let d = dx * dx + dy * dy
+            if d <= 26 || (d <= 46 && hash((c.x + dx) / 2, (c.y + dy) / 2, w.seed + 1300) % 3 > 0) { w.dig(c.x + dx, c.y + dy) }
+        }
+    }
+}
+
+/// A winding passage about three tiles wide.
+priv fn World.dig_way(mut w: World, from: Spot, to: Spot, salt: u64) {
+    let p = from
+    let n: i64 = 0
+    while p != to && n < 400 {
+        for d in -1i64..2 {
+            w.dig(p.x + d, p.y)
+            w.dig(p.x, p.y + d)
+        }
+        let h = hash(n, 47, w.seed + 1300 + salt)
+        let dx = to.x - p.x
+        let dy = to.y - p.y
+        let across = if dx == 0 { false } else if dy == 0 { true } else { h % 2 == 0 }
+        if across { p.x += if dx > 0 { 1 } else { -1 } } else { p.y += if dy > 0 { 1 } else { -1 } }
+        n += 1
+    }
+}
+
+pub fn dig_cave(seed: u64) -> Cave {
+    let all = (SIZE * SIZE).to_u64()
+    let nowhere = Spot { x: -99, y: -99 }
+    let w = World {
+        seed, ground: [Ground.Rock for _ in 0..all], props: [Prop.Nothing for _ in 0..all]
+        spawn: Spot { x: MIDDLE, y: 80 }, relics: [], stones: [], trader: nowhere, islets: [], acorns: [], den: nowhere, hollows: [], mouth: nowhere
+    }
+    let h = hash(1, 53, seed + 1300)
+    let side: i64 = if h % 2 == 0 { 1 } else { -1 }
+    let jig = (h >> 8) % 5
+    let hall = Spot { x: MIDDLE, y: 62 }
+    let porch = Spot { x: MIDDLE, y: 79 }
+    let near = Spot { x: MIDDLE + side * 21, y: 60 + jig.to_i64() }
+    let far = Spot { x: MIDDLE + side * 18, y: 44 }
+    let lone = Spot { x: MIDDLE - side * 21, y: 64 - jig.to_i64() }
+    for r in [hall, porch, near, far, lone] { w.dig_room(r) }
+    w.dig_way(porch, hall, 1)
+    w.dig_way(hall, near, 2)
+    w.dig_way(near, far, 3)
+    w.dig_way(hall, lone, 4)
+
+    // The vault is walled off again, whatever was dug near it, except for one narrow way with a door.
+    for y in 36i64..54 { for x in MIDDLE - 7..MIDDLE + 8 { w.ground[at(x, y)] = .Rock } }
+    for y in 40i64..49 { for x in MIDDLE - 4..MIDDLE + 5 { w.ground[at(x, y)] = .Ruin } }
+    for y in 49i64..58 { w.ground[at(MIDDLE, y)] = .Ruin }
+    let door = Spot { x: MIDDLE, y: 51 }
+    let chest = Spot { x: MIDDLE, y: 43 }
+    w.props[at(door.x, door.y)] = .Door
+    w.props[at(chest.x, chest.y)] = .Chest
+    for c in [Spot { x: MIDDLE - 3, y: 41 }, Spot { x: MIDDLE + 3, y: 41 }, Spot { x: MIDDLE - 3, y: 47 }, Spot { x: MIDDLE + 3, y: 47 }] { w.props[at(c.x, c.y)] = .Pillar }
+
+    // The way out is the first notch in the wall south of the porch.
+    let out = porch
+    while w.ground_at(out.x, out.y) != .Rock { out.y += 1 }
+    w.ground[at(out.x, out.y)] = .Ruin
+    w.props[at(out.x, out.y)] = .Mouth
+    w.spawn = out
+    w.mouth = out
+
+    let braziers: Vec<Spot> = [near, far, lone]
+    for b in braziers { w.props[at(b.x, b.y)] = .Brazier }
+    // A still pool in two of the rooms.
+    for c in [near, lone] {
+        for dy in 2i64..4 { for dx in 2i64..4 { w.ground[at(c.x + dx, c.y + dy)] = .Shallow } }
+    }
+    for y in 30i64..95 {
+        for x in 30i64..98 {
+            if w.ground_at(x, y) != .Cavern || w.prop_at(x, y) != .Nothing || distance2(Spot { x, y }, out) < 5 { continue }
+            let r = hash(x, y, seed + 1350) % 100
+            if r < 6 { w.props[at(x, y)] = .Mushroom } else if r < 11 && w.all_clear(Spot { x, y }) { w.props[at(x, y)] = .Boulder }
+        }
+    }
+
+    let open = w.reachable(out)
+    let husks: Vec<Husk> = []
+    for t in 0i64..900 {
+        let k = hash(t, 59, seed + 1400)
+        let c = Spot { x: 34 + (k % 60).to_i64(), y: 34 + ((k >> 20) % 50).to_i64() }
+        if husks.len() >= 5 || !open[at(c.x, c.y)] || distance2(c, out) < 150 { continue }
+        let (hx, hy) = center(c)
+        let apart = true
+        for o in husks { if (o.x - hx) * (o.x - hx) + (o.y - hy) * (o.y - hy) < 100 * 256 * 256 { apart = false } }
+        if apart { husks.push(Husk { x: hx, y: hy }) }
+    }
+    Cave { world: move w, seen: [false for _ in 0..all], husks: move husks, braziers: move braziers, lit: [false for _ in 0..BRAZIERS], door, chest }
+}
+
+// Going down and coming back
+
+/// Swaps the island and the cave.
+priv fn Game.trade_places(mut g: Game) {
+    let world = g.world.clone()
+    g.world = g.cave.world.clone()
+    g.cave.world = move world
+    let seen = g.seen.clone()
+    g.seen = g.cave.seen.clone()
+    g.cave.seen = move seen
+    let husks = g.husks.clone()
+    g.husks = g.cave.husks.clone()
+    g.cave.husks = move husks
+    g.below = !g.below
+    g.lean_x = 0
+    g.lean_y = 0
+    g.guardian = .None
+    g.motes = []
+}
+
+pub fn Game.descend(mut g: Game) {
+    if g.below { return }
+    g.trade_places()
+    let (x, y) = center(Spot { x: g.world.spawn.x, y: g.world.spawn.y - 1 })
+    g.x = x
+    g.y = y
+    g.facing = .Up
+    g.safe = 60
+    g.save_due = true
+    g.cue(.Rumble)
+    g.say(if g.cave.emptied { "THE VAULT IS EMPTY. THE DARK IS NOT." } else { "IT IS COLD DOWN HERE. SOMEONE LEFT BRAZIERS." })
+    g.reveal()
+}
+
+pub fn Game.ascend(mut g: Game) {
+    if !g.below { return }
+    g.trade_places()
+    let (x, y) = center(Spot { x: g.world.mouth.x, y: g.world.mouth.y + 1 })
+    g.x = x
+    g.y = y
+    g.facing = .Down
+    g.safe = 60
+    g.save_due = true
+    g.reveal()
+}
+
+pub fn Game.lit_count(g: Game) -> u64 {
+    let n: u64 = 0
+    for l in g.cave.lit { if l { n += 1 } }
+    n
+}
+
+/// Opens the vault door if every brazier burns, wherever the cave is being kept just now.
+pub fn Game.unseal(mut g: Game) {
+    if g.lit_count() < BRAZIERS { return }
+    let i = at(g.cave.door.x, g.cave.door.y)
+    if g.below { g.world.props[i] = .Nothing } else { g.cave.world.props[i] = .Nothing }
+}
+
+/// Whether the hero stands in the light of a brazier, where husks do not follow.
+pub fn Game.by_hearth(g: Game) -> bool {
+    if !g.below { return false }
+    for i in 0..g.cave.braziers.len() { if g.cave.lit[i] && distance2(g.cave.braziers[i], g.tile()) <= HEARTH { return true } }
+    false
+}
+
+pub fn Game.step_cave(mut g: Game) {
+    let t = g.tile()
+    if t == g.world.spawn { g.ascend(); return }
+    if g.play_ticks % 60 == 0 && hash((g.play_ticks / 60 % 4096).to_i64(), 61, g.world.seed) % 4 == 0 { g.cue(.Drip) }
+    for i in 0..g.cave.braziers.len() {
+        if g.cave.lit[i] || distance2(g.cave.braziers[i], t) > 5 { continue }
+        if !g.flaring() {
+            if g.message_left == 0 { g.say("COLD, BUT THE OIL IS FRESH. TRY YOUR LANTERN.") }
+            continue
+        }
+        g.cave.lit[i] = true
+        g.save_due = true
+        g.cue(.Kindle)
+        let left = BRAZIERS - g.lit_count()
+        if left == 0 {
+            g.unseal()
+            g.cue(.Rumble)
+            g.say("SOMEWHERE NORTH, A STONE DOOR GRINDS OPEN.")
+        } else {
+            g.say(if left == 1 { "IT CATCHES! ONE BRAZIER IS STILL COLD." } else { "IT CATCHES! TWO BRAZIERS ARE STILL COLD." })
+        }
+    }
+    if g.lit_count() < BRAZIERS && distance2(g.cave.door, t) <= 2 && g.message_left == 0 { g.say("SEALED. THREE MARKS, FOR THREE FIRES.") }
+    if !g.cave.emptied && distance2(g.cave.chest, t) <= 2 { g.empty_vault() }
+}
+
+priv fn Game.empty_vault(mut g: Game) {
+    g.cave.emptied = true
+    g.deep += 1
+    g.acorns += LOOT_ACORNS
+    g.save_due = true
+    g.cue(.Relic)
+    g.say("AND FIFTEEN ACORNS.")
+    g.open_scene([Line { who: .Carving, text: carving(g.chapter) }, Line { who: .Vault, text: treasure(g.deep) }], .Play)
+}
+
+/// Space beside the open chest reads the wall again.
+pub fn Game.reread(mut g: Game) -> bool {
+    if !g.below || !g.cave.emptied || distance2(g.cave.chest, g.tile()) > 2 { return false }
+    g.open_talk(.Carving, [carving(g.chapter)], .Play)
+    true
+}
+
+// What the vaults give, one more each time
+
+pub fn Game.flare_reach(g: Game) -> i64 { if g.deep >= 1 { FLARE_REACH + 12 } else { FLARE_REACH } }
+
+pub fn Game.stride(g: Game, speed: i64) -> i64 { if g.deep >= 2 { speed * 9 / 8 } else { speed } }
+
+pub fn Game.nap(g: Game, ticks: u64) -> u64 { if g.deep >= 4 { ticks * 2 } else { ticks } }
+
+// Drawing
+
+/// Lights that only the cave has. The lantern is lit by the caller.
+pub fn Screen.cave_lights(mut s: Screen, g: Game, camx: i64, camy: i64) {
+    let flicker = wave(g.ticks * 7) / 32
+    for i in 0..g.cave.braziers.len() { if g.cave.lit[i] { s.glow_at(g.cave.braziers[i], camx, camy, 76 + flicker) } }
+    if !g.cave.emptied && g.seen[at(g.cave.chest.x, g.cave.chest.y)] { s.glow_at(g.cave.chest, camx, camy, 34) }
+    s.glow_at(g.world.spawn, camx, camy, 44)
+    for ty in (camy / TILE - 1)..(camy / TILE + 12) {
+        for tx in (camx / TILE - 1)..(camx / TILE + 17) {
+            if g.world.prop_at(tx, ty) == .Mushroom && g.seen[at(tx, ty)] { s.glow_at(Spot { x: tx, y: ty }, camx, camy, 13 + (hash(tx, ty, 4) % 4).to_i64()) }
+        }
+    }
+}
+
+/// A dark arch in the cliff, or from inside, daylight.
+pub fn Screen.mouth(mut s: Screen, g: Game, x: i64, y: i64) {
+    s.fill(x + 2, y - 3, 12, 1, wander.art.STONE)
+    s.fill(x + 1, y - 2, 14, 18, wander.art.SLATE)
+    s.fill(x + 2, y - 1, 12, 17, wander.art.NIGHT)
+    if g.below {
+        s.fill(x + 3, y, 10, 16, wander.art.FOAM)
+        s.fill(x + 5, y + 2, 6, 14, wander.art.WHITE)
+    } else {
+        s.fill(x + 3, y, 10, 16, wander.art.INK)
+    }
+}
+
+/// The vault door, with a mark for each fire.
+pub fn Screen.vault_door(mut s: Screen, g: Game, x: i64, y: i64) {
+    s.fill(x, y - 6, 16, 22, wander.art.INK)
+    s.fill(x + 1, y - 5, 14, 20, wander.art.GREY)
+    s.fill(x + 1, y - 5, 14, 2, wander.art.STONE)
+    s.fill(x + 1, y + 5, 14, 1, wander.art.SLATE)
+    for i in 0..BRAZIERS { s.fill(x + 3 + i.to_i64() * 4, y - 1, 2, 3, if i < g.lit_count() { wander.art.GOLD } else { wander.art.NIGHT }) }
+}
+
+pub fn Screen.brazier(mut s: Screen, g: Game, at_tile: Spot, x: i64, y: i64) {
+    s.shadow(x + 8, y + 14, 7, 2)
+    s.sprite(wander.art.BRAZIER, x + 1, y + 6, false)
+    for i in 0..g.cave.braziers.len() {
+        if g.cave.braziers[i] == at_tile && g.cave.lit[i] { s.sprite(wander.art.RELIC_SPRITES[4], x + 3, y - 4, (g.ticks / 8) % 2 == 0) }
+    }
+}
+
+/// The map while below: two pixels to a tile.
+pub fn Screen.cave_map(mut s: Screen, g: Game) {
+    s.fill(0, 0, VIEW_W, VIEW_H, wander.art.INK)
+    s.frame(8, 16, 128, 128)
+    let left: i64 = MIDDLE - 32
+    let top: i64 = 30
+    for ty in 0i64..64 {
+        for tx in 0i64..64 {
+            let c = Spot { x: left + tx, y: top + ty }
+            let shown = g.seen[at(c.x, c.y)]
+            let color = if !shown { wander.art.NIGHT } else { match g.world.ground_at(c.x, c.y) { .Rock => wander.art.SLATE, .Shallow => wander.art.BLUE, .Ruin => wander.art.STONE, _ => wander.art.BARK } }
+            s.fill(8 + tx * 2, 16 + ty * 2, 2, 2, color)
+        }
+    }
+    for i in 0..g.cave.braziers.len() {
+        let b = g.cave.braziers[i]
+        if g.seen[at(b.x, b.y)] { s.fill(7 + (b.x - left) * 2, 15 + (b.y - top) * 2, 4, 4, if g.cave.lit[i] { wander.art.GOLD } else { wander.art.ICE }) }
+    }
+    let out = g.world.spawn
+    s.fill(7 + (out.x - left) * 2, 15 + (out.y - top) * 2, 4, 4, wander.art.TEAL)
+    let here = g.tile()
+    if (g.ticks / 20) % 3 != 0 { s.fill(7 + (here.x - left) * 2, 15 + (here.y - top) * 2, 4, 4, wander.art.RED) }
+    let n = g.lit_count()
+    s.text(146, 18, "THE CAVE", wander.art.GOLD)
+    s.text(146, 34, "FIRES $n/3", wander.art.WHITE)
+    s.text(146, 46, if g.cave.emptied { "VAULT EMPTY" } else if n == BRAZIERS { "VAULT OPEN" } else { "VAULT SEALED" }, wander.art.WHITE)
+    let names: [str; 4] = ["YOU", "WAY OUT", "COLD FIRE", "LIT FIRE"]
+    let tints: [u8; 4] = [wander.art.RED, wander.art.TEAL, wander.art.ICE, wander.art.GOLD]
+    for i in 0..4 {
+        s.fill(146, 66 + i.to_i64() * 12, 4, 4, tints[i])
+        s.text(154, 64 + i.to_i64() * 12, names[i], wander.art.ICE)
+    }
+    s.text(146, 131, "J: JOURNAL", wander.art.STONE)
+    s.text(146, 140, "M: BACK", wander.art.STONE)
+}

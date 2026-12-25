@@ -20,6 +20,7 @@ pub fn World.furnish(mut w: World, open: Vec<bool>) {
     w.place_islets()
     w.place_acorns(open)
     w.place_hollows(open)
+    w.place_cave(open)
 }
 
 pub fn World.far_from_places(w: World, c: Spot, tiles: i64) -> bool {
@@ -110,7 +111,7 @@ pub fn Game.can_stand(g: Game, x: i64, y: i64) -> bool {
     g.may_enter(left, top) && g.may_enter(right, top) && g.may_enter(left, low) && g.may_enter(right, low)
 }
 
-priv fn Game.may_enter(g: Game, x: i64, y: i64) -> bool { g.world.walkable(x, y) || g.world.frozen(x, y) || (g.raft && g.world.is_water(x, y)) }
+pub fn Game.may_enter(g: Game, x: i64, y: i64) -> bool { g.world.walkable(x, y) || g.world.frozen(x, y) || (g.raft && !g.below && g.world.is_water(x, y)) }
 
 pub fn Game.afloat(g: Game) -> bool {
     let t = g.tile()

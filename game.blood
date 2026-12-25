@@ -93,6 +93,11 @@ pub struct Game {
     pub past: Vec<u64> = []
     pub spread: u64 = 0
     pub entry: u64 = 0
+    pub cave: Cave
+    /// Whether the hero is in the cave; then `world`, `seen` and `husks` are the cave's.
+    pub below: bool = false
+    /// Vaults emptied, over every island. Each one makes the hero a little stronger.
+    pub deep: u64 = 0
 }
 
 pub const RELIC_NAMES: [str; 5] = ["THE SUN SEAL", "THE MOON HOOK", "THE FIRST SEED", "THE TIDE BELL", "THE LAST EMBER"]
@@ -119,6 +124,7 @@ pub fn Game.new(seed: u64) -> Game {
     let white = WhiteFox { x, y, trail: [], goal: world.spawn }
     let g = Game {
         white
+        cave: dig_cave(seed)
         world, x, y, foxes, husks, heard, taken, opened
         seen: [false for _ in 0..(SIZE * SIZE).to_u64()]
         found: [false for _ in 0..RELICS]
@@ -185,12 +191,30 @@ priv fn Game.walk(mut g: Game) {
     g.walking = dx != 0 || dy != 0
     if !g.walking { return }
     if dx > 0 { g.facing = .Right } else if dx < 0 { g.facing = .Left } else if dy < 0 { g.facing = .Up } else { g.facing = .Down }
-    let speed = g.weathered(if dx != 0 && dy != 0 { SPEED_DIAGONAL } else { SPEED }, dx)
+    let speed = g.weathered(g.stride(if dx != 0 && dy != 0 { SPEED_DIAGONAL } else { SPEED }), dx)
     // Each axis on its own, so walls are slid along rather than stuck to.
+    let (fromx, fromy) = (g.x, g.y)
     if g.can_stand(g.x + dx * speed, g.y) { g.x += dx * speed }
     if g.can_stand(g.x, g.y + dy * speed) { g.y += dy * speed }
+    if g.x == fromx && g.y == fromy { g.squeeze(dx, dy, speed) }
     g.footfall()
     g.reveal()
+}
+
+/// Walking straight at an opening but a little off its middle: slides across until the hero fits.
+priv fn Game.squeeze(mut g: Game, dx: i64, dy: i64, speed: i64) {
+    if dx != 0 && dy != 0 { return }
+    let t = g.tile()
+    let ahead = Spot { x: t.x + dx, y: t.y + dy }
+    if !g.may_enter(ahead.x, ahead.y) { return }
+    let (cx, cy) = center(ahead)
+    if dy != 0 {
+        let step = std.num.clamp(cx - g.x, -speed, speed)
+        if g.can_stand(g.x + step, g.y) { g.x += step }
+    } else {
+        let step = std.num.clamp(cy - g.y, -speed, speed)
+        if g.can_stand(g.x, g.y + step) { g.y += step }
+    }
 }
 
 priv fn Game.move_foxes(mut g: Game) {
@@ -332,6 +356,12 @@ pub fn Game.step(mut g: Game) {
     if g.play_ticks % 600 == 0 { g.save_due = true }
     if g.message_left > 0 { g.message_left -= 1 }
     g.walk()
+    if g.below {
+        g.step_husks()
+        if g.mode == .Play && g.below { g.step_cave() }
+        return
+    }
+    if g.tile() == g.world.mouth { g.descend(); return }
     g.move_foxes()
     g.step_white_fox()
     if g.mode != .Play { return }
@@ -395,13 +425,16 @@ pub fn Game.confirm(mut g: Game) {
             next.total_ticks = g.total_ticks
             next.raft = g.raft
             next.wick = g.wick
+            next.deep = g.deep
             next.max_hearts = g.max_hearts
             next.hearts = g.max_hearts
             g = move next
             g.begin()
         }
         .Play => {
-            if distance2(g.tile(), g.keeper_spot()) <= 2 {
+            if g.below {
+                if !g.reread() { g.flare() }
+            } else if distance2(g.tile(), g.keeper_spot()) <= 2 {
                 g.news = false
                 g.save_due = true
                 g.hearts = g.max_hearts

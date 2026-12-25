@@ -27,7 +27,8 @@ pub fn spell(seed: u64, season: Season, n: u64) -> Weather {
     if roll < odds[0] { .Rain } else if roll < odds[1] { .Storm } else if roll < odds[2] { .Mist } else if roll < odds[3] { .Wind } else if roll < odds[4] { .Blizzard } else { .Clear }
 }
 
-pub fn Game.weather(g: Game) -> Weather { spell(g.world.seed, g.world.season(), g.play_ticks / SPELL) }
+/// Underground there is none.
+pub fn Game.weather(g: Game) -> Weather { if g.below { .Clear } else { spell(g.world.seed, g.world.season(), g.play_ticks / SPELL) } }
 
 /// How strong the weather is now, 0 to `FULL`.
 pub fn Game.strength(g: Game) -> i64 {
@@ -78,7 +79,11 @@ pub fn Game.weathered(g: Game, speed: i64, dx: i64) -> i64 {
 }
 
 /// How far husks notice, as a share of the usual distance in sixteenths.
-pub fn Game.hush(g: Game) -> i64 { match g.felt() { .Rain | .Storm => 11, .Mist => 9, .Blizzard => 11, _ => 16 } }
+pub fn Game.hush(g: Game) -> i64 {
+    let share: i64 = match g.felt() { .Rain | .Storm => 11, .Mist => 9, .Blizzard => 11, _ => 16 }
+    // The third treasure is a cloak that hides the hero better.
+    if g.deep >= 3 { share * 3 / 4 } else { share }
+}
 
 /// Ticks since the last lightning bolt, if this is a storm in full swing.
 priv fn Game.since_bolt(g: Game) -> Option<u64> {

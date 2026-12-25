@@ -51,7 +51,8 @@ pub fn Game.step_husks(mut g: Game) {
     if g.flare_wait > 0 { g.flare_wait -= 1 }
     if g.safe > 0 { g.safe -= 1 }
     let lit = g.flaring()
-    let hidden = peaceful(g.world, g.x, g.y)
+    let hidden = peaceful(g.world, g.x, g.y) || g.by_hearth()
+    let nap = g.nap(NAP)
     let night = g.is_night()
     let hush = g.hush()
     for i in 0..g.husks.len() {
@@ -59,10 +60,10 @@ pub fn Game.step_husks(mut g: Game) {
         let ax = g.x - h.x
         let ay = g.y - h.y
         let d2 = ax * ax + ay * ay
-        let reach = FLARE_REACH * SUB
+        let reach = g.flare_reach() * SUB
         if lit && d2 < reach * reach {
             if h.asleep == 0 { g.cue(.Doze) }
-            h.asleep = NAP
+            h.asleep = nap
             h.chasing = false
         }
         if h.asleep > 0 {
@@ -92,7 +93,7 @@ pub fn Game.step_husks(mut g: Game) {
         if g.mode != .Play { return }
     }
     // The camp mends a heart each second.
-    if g.hearts < g.max_hearts && g.ticks % 60 == 0 && distance2(g.tile(), g.world.spawn) <= 8 { g.hearts += 1 }
+    if !g.below && g.hearts < g.max_hearts && g.ticks % 60 == 0 && distance2(g.tile(), g.world.spawn) <= 8 { g.hearts += 1 }
 }
 
 /// Takes a heart and shoves the hero along (ax, ay), away from the husk.
@@ -111,6 +112,7 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
         return
     }
     g.cue(.Fall)
+    g.ascend()
     let (x, y) = center(g.world.spawn)
     g.x = x
     g.y = y

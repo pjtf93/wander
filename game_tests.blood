@@ -1,7 +1,7 @@
 namespace wander.game_tests
 
 /// Steers the hero along a shortest path to `goal` with the arrow keys only.
-priv fn walk_to(mut g: wander.Game, goal: wander.Spot) -> bool {
+pub fn walk_to(mut g: wander.Game, goal: wander.Spot) -> bool {
     let size = wander.SIZE
     let far: u64 = 1_000_000
     let cost: Vec<u64> = [far for _ in 0..(size * size).to_u64()]

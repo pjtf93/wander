@@ -102,6 +102,10 @@ priv fn ground_pixel(g: Ground, season: Season, wx: i64, wy: i64, ticks: u64) ->
             let shift = if (wy / 8) % 2 == 0 { 0i64 } else { 6 }
             if row == 7 || (wx + shift) % 12 == 0 { wander.art.NIGHT } else if row == 0 { wander.art.STONE } else if grain < 14 { wander.art.SLATE } else { wander.art.GREY }
         }
+        .Cavern => {
+            let lump = hash(wx / 4, wy / 3, 12) % 32
+            if grain < 4 { wander.art.SLATE } else if lump < 3 { wander.art.BARK } else if lump > 29 { wander.art.LITTER_SHADE } else if grain > 60 { wander.art.LITTER } else { wander.art.LITTER_SHADE }
+        }
         .Ruin => {
             if wx % 8 == 0 || wy % 8 == 0 { wander.art.SLATE } else if grain < 6 { wander.art.GREY } else { wander.art.STONE }
         }
@@ -138,7 +142,7 @@ priv fn Screen.ground(mut s: Screen, g: Game, camx: i64, camy: i64) {
             let kind = ground_under(g.world, wx, wy)
             let color = ground_pixel(kind, season, wx, wy, g.ticks)
             // Surf where water meets land above it.
-            if kind == .Shallow && season != .Winter && wy % TILE < 3 && !(g.world.ground_at(tx, ty - 1) is .Shallow | .Deep) {
+            if kind == .Shallow && !g.below && season != .Winter && wy % TILE < 3 && !(g.world.ground_at(tx, ty - 1) is .Shallow | .Deep) {
                 color = if wy % TILE == 2 { wander.art.FOAM } else { wander.art.DUNE }
             }
             s.dot(sx, sy, color)
@@ -213,6 +217,7 @@ priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
             if c.y == ty && !g.taken[i] { s.sprite(wander.art.ACORN, c.x * TILE - camx + 4, c.y * TILE - camy + 6, false) }
         }
         for f in g.foxes {
+            if g.below { break }
             if f.y / SUB / TILE != ty { continue }
             s.fox(f, f.x / SUB - camx, f.y / SUB - camy, g.ticks)
         }
@@ -223,7 +228,7 @@ priv fn Screen.standing(mut s: Screen, g: Game, camx: i64, camy: i64) {
         if g.guardian is .Some(b) {
             if b.y / SUB / TILE == ty { s.guardian(b, b.x / SUB - camx, b.y / SUB - camy, g.ticks) }
         }
-        if g.white.y / SUB / TILE == ty { s.white_fox(g, camx, camy) }
+        if !g.below && g.white.y / SUB / TILE == ty { s.white_fox(g, camx, camy) }
         if hero_row == ty { s.hero(g, g.x / SUB - camx, g.y / SUB - camy) }
     }
 }
@@ -234,7 +239,7 @@ priv fn map_color(g: Ground, season: Season) -> u8 {
     match g {
         .Deep => wander.art.DEEP, .Shallow => wander.art.BLUE, .Sand => wander.art.SAND, .Grass => l.meadow,
         .Forest => l.wood, .Desert => wander.art.CLAY, .Snow => wander.art.WHITE, .Rock => wander.art.GREY,
-        .Ruin => wander.art.STONE,
+        .Ruin => wander.art.STONE, .Cavern => wander.art.LITTER_SHADE,
     }
 }
 
@@ -255,6 +260,8 @@ priv fn Screen.chart(mut s: Screen, g: Game, x: i64, y: i64, w: i64, h: i64, tx:
         let r = g.world.relics[i]
         if g.seen[at(r.x, r.y)] && !g.found[i] { s.pin(x + r.x - tx, y + r.y - ty, x, y, w, h, wander.art.GOLD) }
     }
+    let mouth = g.world.mouth
+    if !g.below && inside(mouth.x, mouth.y) && g.seen[at(mouth.x, mouth.y)] { s.pin(x + mouth.x - tx, y + mouth.y - ty, x, y, w, h, wander.art.INK) }
     let shop = g.world.trader
     if inside(shop.x, shop.y) && g.seen[at(shop.x, shop.y)] { s.pin(x + shop.x - tx, y + shop.y - ty, x, y, w, h, wander.art.LILAC) }
     if (g.ticks / 20) % 3 != 0 { s.pin(x + here.x - tx, y + here.y - ty, x, y, w, h, wander.art.RED) }
@@ -319,9 +326,9 @@ priv fn Screen.message(mut s: Screen, text: str) {
 priv fn Screen.talk(mut s: Screen, g: Game) {
     let line_now = g.pages[g.page]
     let who = line_now.who
-    let stone = who is .Stone | .Diary | .Keepsake
+    let stone = who is .Stone | .Diary | .Keepsake | .Carving
     let tint = match who { .Maren => wander.art.GOLD, .Oto => wander.art.LEAF, .Oren => wander.art.LILAC, _ => wander.art.TEAL }
-    let name = match who { .Maren => "MAREN", .Oto => "OTO", .Oren => "OREN", .Stone => "THE STONE", .Diary => "A TORN PAGE", .Keepsake => "A KEEPSAKE" }
+    let name = match who { .Maren => "MAREN", .Oto => "OTO", .Oren => "OREN", .Stone => "THE STONE", .Diary => "A TORN PAGE", .Keepsake => "A KEEPSAKE", .Carving => "CARVED IN THE WALL", .Vault => "IN THE CHEST" }
     s.frame(8, VIEW_H - 48, VIEW_W - 16, 42)
     s.frame(12, VIEW_H - 57, name.len().to_i64() * 6 + 5, 11)
     s.text(15, VIEW_H - 55, name, tint)
@@ -400,6 +407,7 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         s.text_mid(143, "THANK YOU FOR WALKING WITH THEM", wander.art.SAND)
         return
     }
+    if g.mode == .Map && g.below { s.cave_map(g); return }
     if g.mode == .Map {
         s.fill(0, 0, VIEW_W, VIEW_H, wander.art.INK)
         s.frame(8, 16, 128, 128)
@@ -411,14 +419,17 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         s.text(146, 121, weather_name(g.weather()), wander.art.ICE)
         s.text(146, 34, "SEEN  $pct%", wander.art.WHITE)
         s.text(146, 46, "RELICS $n/5", wander.art.WHITE)
-        s.fill(146, 66, 4, 4, wander.art.RED)
-        s.text(154, 64, "YOU", wander.art.ICE)
-        s.fill(146, 78, 4, 4, wander.art.TEAL)
-        s.text(154, 76, "CAMP", wander.art.ICE)
-        s.fill(146, 90, 4, 4, wander.art.GOLD)
-        s.text(154, 88, "RELIC", wander.art.ICE)
-        s.fill(146, 102, 4, 4, wander.art.LILAC)
-        s.text(154, 100, "OTO", wander.art.ICE)
+        s.fill(146, 62, 4, 4, wander.art.RED)
+        s.text(154, 60, "YOU", wander.art.ICE)
+        s.fill(146, 72, 4, 4, wander.art.TEAL)
+        s.text(154, 70, "CAMP", wander.art.ICE)
+        s.fill(146, 82, 4, 4, wander.art.GOLD)
+        s.text(154, 80, "RELIC", wander.art.ICE)
+        s.fill(146, 92, 4, 4, wander.art.LILAC)
+        s.text(154, 90, "OTO", wander.art.ICE)
+        s.fill(145, 101, 6, 6, wander.art.SAND)
+        s.fill(146, 102, 4, 4, wander.art.INK)
+        s.text(154, 100, "CAVE", wander.art.ICE)
         s.text(146, 131, "J: JOURNAL", wander.art.STONE)
         s.text(146, 140, "M: BACK", wander.art.STONE)
         return
@@ -431,16 +442,16 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
     let camy = std.num.clamp((g.y + g.lean_y) / SUB - VIEW_H / 2 - lower, 0, limit - VIEW_H)
     s.ground(g, camx, camy)
     let home = g.world.spawn
-    s.gate(g, home.x * TILE - camx, home.y * TILE - camy)
+    if !g.below { s.gate(g, home.x * TILE - camx, home.y * TILE - camy) }
     s.shadows(g, camx, camy)
     s.standing(g, camx, camy)
-    s.litter(g, camx, camy)
+    if !g.below { s.litter(g, camx, camy) }
     s.elements(g, camx, camy)
     s.fog(g, camx, camy)
     if g.guardian is .Some(b) {
         for m in g.motes { s.leafy(wander.art.MOTE, m.x / SUB - camx - 3, m.y / SUB - camy - 3, false, wander.art.GUARDIAN_RAMPS[b.which % 5]) }
     }
-    if g.flaring() { s.flash(g.x / SUB - camx, g.y / SUB - camy - 6, g.lantern_rest() - g.flare_wait) }
+    if g.flaring() { s.flash(g.x / SUB - camx, g.y / SUB - camy - 6, g.lantern_rest() - g.flare_wait, g.flare_reach()) }
     s.dusk(g, camx, camy)
     if !g.is_dark() { s.driven_snow(g, camx, camy) }
     match g.mode {

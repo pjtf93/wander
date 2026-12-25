@@ -30,27 +30,50 @@ pub struct Save {
     pub clock: u64 = 0
     pub kept: u64 = 0
     pub past: Vec<u64> = []
+    pub lit: Vec<bool> = []
+    pub emptied: bool = false
+    pub deep: u64 = 0
+    pub cave_seen: str = ""
+}
+
+/// Four tiles to a letter.
+priv fn pack(tiles: Vec<bool>) -> str {
+    let out = std.bytes.Bytes.with_capacity(tiles.len() / 4)
+    for i in 0..tiles.len() / 4 {
+        let n: u8 = 0
+        for b in 0..4 { if tiles[i * 4 + b] { n = n * 2 + 1 } else { n = n * 2 } }
+        out.push_byte('a' + n)
+    }
+    out.to_str() ?? ""
+}
+
+/// Undoes `pack` into `tiles`; false when `text` is not a fit.
+priv fn unpack(text: str, mut tiles: Vec<bool>) -> bool {
+    if text.len() * 4 != tiles.len() { return false }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < 'a' || c > 'p' { return false }
+        let n = (c - 'a').to_u64()
+        for b in 0..4 { tiles[i * 4 + b] = (n >> (3 - b)) & 1 == 1 }
+    }
+    true
 }
 
 pub fn Game.to_save(g: Game) -> str {
-    let seen = std.bytes.Bytes.with_capacity(g.seen.len() / 4)
-    for i in 0..g.seen.len() / 4 {
-        let n: u8 = 0
-        for b in 0..4 { if g.seen[i * 4 + b] { n = n * 2 + 1 } else { n = n * 2 } }
-        seen.push_byte('a' + n)
-    }
+    // From inside the cave, a saved game resumes at its mouth.
+    let (doorx, doory) = center(Spot { x: g.cave.world.mouth.x, y: g.cave.world.mouth.y + 1 })
     std.json.encode(Save {
         version: VERSION
         seed: g.world.seed
         chapter: g.chapter
-        x: g.x
-        y: g.y
+        x: if g.below { doorx } else { g.x }
+        y: if g.below { doory } else { g.y }
         hearts: g.hearts
         play_ticks: g.play_ticks
         met: g.met
         found: g.found.clone()
         heard: g.heard.clone()
-        seen: seen.to_str() ?? ""
+        seen: if g.below { pack(g.cave.seen) } else { pack(g.seen) }
         soothed: g.soothed.clone()
         taken: g.taken.clone()
         opened: g.opened.clone()
@@ -63,6 +86,10 @@ pub fn Game.to_save(g: Game) -> str {
         clock: g.clock
         kept: g.kept
         past: g.past.clone()
+        lit: g.cave.lit.clone()
+        emptied: g.cave.emptied
+        deep: g.deep
+        cave_seen: if g.below { pack(g.seen) } else { pack(g.cave.seen) }
     })
 }
 
@@ -72,13 +99,8 @@ pub fn Game.from_save(text: str) -> Option<Game> {
     let .Some(s) = read else { return .None }
     if s.version == 0 || s.version > VERSION || s.seed > 1_000_000_000 { return .None }
     let g = Game.new(s.seed)
-    if s.found.len() != g.found.len() || s.heard.len() != g.heard.len() || s.seen.len() * 4 != g.seen.len() { return .None }
-    for i in 0..s.seen.len() {
-        let c = s.seen.byte(i)
-        if c < 'a' || c > 'p' { return .None }
-        let n = (c - 'a').to_u64()
-        for b in 0..4 { g.seen[i * 4 + b] = (n >> (3 - b)) & 1 == 1 }
-    }
+    if s.found.len() != g.found.len() || s.heard.len() != g.heard.len() { return .None }
+    if !unpack(s.seen, mut g.seen) { return .None }
     if s.soothed.len() == g.soothed.len() { g.soothed = s.soothed.clone() }
     if s.taken.len() == g.taken.len() { g.taken = s.taken.clone() }
     if s.opened.len() == g.opened.len() { g.opened = s.opened.clone() }
@@ -91,6 +113,11 @@ pub fn Game.from_save(text: str) -> Option<Game> {
     g.kept = std.num.min(s.kept, g.world.hollows.len())
     if s.past.len() <= 12 { g.past = s.past.clone() }
     g.settle_fox()
+    if s.lit.len() == g.cave.lit.len() { g.cave.lit = s.lit.clone() }
+    g.cave.emptied = s.emptied
+    g.deep = std.num.min(s.deep, 9999)
+    if !unpack(s.cave_seen, mut g.cave.seen) { g.cave.seen = [false for _ in 0..g.seen.len()] }
+    g.unseal()
     g.max_hearts = std.num.clamp(s.max_hearts, BASE_HEARTS, MOST_HEARTS)
     let limit = SIZE * TILE * SUB
     if s.x > 0 && s.y > 0 && s.x < limit && s.y < limit && g.can_stand(s.x, s.y) {

@@ -6,10 +6,10 @@ pub const RELICS: u64 = 5
 pub const STONES: u64 = 8
 
 @derive(Copy, Eq)
-pub enum Ground { Deep, Shallow, Sand, Grass, Forest, Desert, Snow, Rock, Ruin }
+pub enum Ground { Deep, Shallow, Sand, Grass, Forest, Desert, Snow, Rock, Ruin, Cavern }
 
 @derive(Copy, Eq)
-pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed, Keeper, Trader, Chest, Oren, Fire }
+pub enum Prop { Nothing, Oak, Pine, Cactus, Boulder, Pillar, Stone, Flower, Reed, Keeper, Trader, Chest, Oren, Fire, Mouth, Door, Brazier, Mushroom }
 
 @derive(Copy, Eq)
 pub enum Season { Summer, Autumn, Winter, Spring }
@@ -31,6 +31,8 @@ pub struct World {
     /// Where the white fox starts, and the places it knows.
     pub den: Spot
     pub hollows: Vec<Spot>
+    /// The cave mouth. Inside the cave, the way out.
+    pub mouth: Spot
 }
 
 /// A well-mixed 64-bit hash of a cell; `salt` separates independent uses.
@@ -85,7 +87,7 @@ pub fn World.prop_at(w: World, x: i64, y: i64) -> Prop {
 pub fn World.walkable(w: World, x: i64, y: i64) -> bool {
     if !inside(x, y) { return false }
     let ground_ok = match w.ground[at(x, y)] { .Deep | .Shallow | .Rock => false, _ => true }
-    let prop_ok = match w.props[at(x, y)] { .Nothing | .Flower | .Reed => true, _ => false }
+    let prop_ok = match w.props[at(x, y)] { .Nothing | .Flower | .Reed | .Mouth | .Mushroom => true, _ => false }
     ground_ok && prop_ok
 }
 
@@ -219,7 +221,7 @@ pub fn World.generate(seed: u64) -> World {
             props.push(prop_for(g, x, y, seed))
         }
     }
-    let w = World { seed, ground, props, spawn: Spot { x: 64, y: 64 }, relics: [], stones: [], trader: Spot { x: 0, y: 0 }, islets: [], acorns: [], den: Spot { x: 64, y: 64 }, hollows: [] }
+    let w = World { seed, ground, props, spawn: Spot { x: 64, y: 64 }, relics: [], stones: [], trader: Spot { x: 0, y: 0 }, islets: [], acorns: [], den: Spot { x: 64, y: 64 }, hollows: [], mouth: Spot { x: -99, y: -99 } }
     w.spawn = choose_spawn(w)
     let home = w.spawn
     stamp_floor(mut w, home, false)

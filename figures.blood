@@ -86,6 +86,10 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
             s.sprite(if open { wander.art.CHEST_OPEN } else { wander.art.CHEST }, x + 1, y + 4, false)
             if !open { s.sparkle(x + 2, y + 2, g.ticks) }
         }
+        .Mouth => s.mouth(g, x, y),
+        .Door => s.vault_door(g, x, y),
+        .Brazier => s.brazier(g, Spot { x: tx, y: ty }, x, y),
+        .Mushroom => s.sprite(wander.art.MUSHROOM, x + 3, y + 7, h % 2 == 0),
         .Stone => s.sprite(wander.art.LORE, x, y - 1, false),
         .Flower => { if g.world.season() != .Winter { s.sprite(wander.art.FLOWER, x + 3, y + 4, h % 2 == 0) } }
         .Oren => {
@@ -104,6 +108,7 @@ pub fn Screen.prop(mut s: Screen, g: Game, tx: i64, ty: i64, x: i64, y: i64) {
 }
 
 priv fn Game.opened_at(g: Game, c: Spot) -> bool {
+    if g.below { return g.cave.emptied }
     for i in 0..g.world.islets.len() { if g.world.islets[i] == c { return g.opened[i] } }
     false
 }
@@ -178,8 +183,8 @@ pub fn Screen.guardian(mut s: Screen, b: Guardian, x: i64, y: i64, ticks: u64) {
 }
 
 /// The lantern's flash: a ring of light rushing outwards.
-pub fn Screen.flash(mut s: Screen, x: i64, y: i64, age: u64) {
-    let r = 8 + age.to_i64() * (FLARE_REACH - 8) / FLARE_TICKS.to_i64()
+pub fn Screen.flash(mut s: Screen, x: i64, y: i64, age: u64, reach: i64) {
+    let r = 8 + age.to_i64() * (reach - 8) / FLARE_TICKS.to_i64()
     for dy in -r..(r + 1) {
         for dx in -r..(r + 1) {
             let d = dx * dx + dy * dy

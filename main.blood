@@ -279,6 +279,34 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
     for i in 0..app.game.seen.len() { app.game.seen[i] = true }
     ok = shot(mut sh, app, mut screen, mut pixels, "$dir/island.png") && ok
     app.game.toggle_map()
+    let mouth = app.game.world.mouth
+    app.game.warp(Spot { x: mouth.x, y: mouth.y + 2 })
+    app.game.skip_talk()
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/mouth.png") && ok
+    app.game.descend()
+    app.game.step()
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/cave.png") && ok
+    for i in 0..BRAZIERS {
+        let b = app.game.cave.braziers[i]
+        app.game.warp(Spot { x: b.x, y: b.y + 1 })
+        if i == 0 { ok = shot(mut sh, app, mut screen, mut pixels, "$dir/cold.png") && ok }
+        app.game.flare_wait = 0
+        app.game.flare()
+        for _ in 0..40 { app.game.safe = 10; app.game.step() }
+        ok = shot(mut sh, app, mut screen, mut pixels, "$dir/lit$i.png") && ok
+        if i == 1 {
+            app.game.warp(Spot { x: app.game.cave.door.x, y: app.game.cave.door.y + 2 })
+            ok = shot(mut sh, app, mut screen, mut pixels, "$dir/door.png") && ok
+        }
+    }
+    app.game.warp(Spot { x: app.game.cave.chest.x, y: app.game.cave.chest.y + 1 })
+    for _ in 0..200 { app.game.step() }
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/vault.png") && ok
+    app.game.skip_talk()
+    app.game.toggle_map()
+    ok = shot(mut sh, app, mut screen, mut pixels, "$dir/cavemap.png") && ok
+    app.game.toggle_map()
+    app.game.ascend()
     // The same places as the day goes by. One relic short, so that stepping into camp does not win.
     app.game.found[0] = false
     let hours: [u64; 4] = [DUSK + 600, NIGHT, NIGHT + 600, DAWN + 600]

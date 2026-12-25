@@ -115,7 +115,7 @@ priv fn Game.attack(mut g: Game, mut b: Guardian, cx: i64, cy: i64) {
 
 priv fn Game.step_motes(mut g: Game) {
     let lit = g.flaring()
-    let reach = FLARE_REACH * SUB
+    let reach = g.flare_reach() * SUB
     let kept: Vec<Mote> = []
     let struck: Option<Mote> = .None
     for m in g.motes {
@@ -173,7 +173,7 @@ pub fn Game.step_guardian(mut g: Game) {
             if b.age > attack_length(b.which) { b.mood = .Tired; b.age = 0; g.cue(.Tired) }
         }
         .Tired => {
-            let reach = (FLARE_REACH + 8) * SUB
+            let reach = (g.flare_reach() + 8) * SUB
             if g.flaring() && ax * ax + ay * ay < reach * reach {
                 b.calmed += 1
                 g.soothed[b.which] = b.calmed

@@ -804,6 +804,27 @@ pub const FOX_CURL: [str; 8] = [
     "..MMMMMMMMMM..",
 ]
 
+pub const BRAZIER: [str; 8] = [
+    "NNNNNNNNNNNNNN",
+    "NxxxxmmmmmttMN",
+    ".NxxmmmmmtttN.",
+    "..NNNmmmtNNN..",
+    "....NxmtN.....",
+    "....NxmtN.....",
+    "...NxxmmtN....",
+    "..NNNNNNNNN...",
+]
+
+pub const MUSHROOM: [str; 7] = [
+    "..NNNN....",
+    ".NpccpN...",
+    "NcppccbN..",
+    "NNNhiNNN..",
+    "...hiN.NN.",
+    "...hiNNpcN",
+    "...NNN.hN.",
+]
+
 /// 5 by 7 glyphs, one byte per column with the top pixel in bit 0: space to `Z`.
 pub const FONT: [u8; 295] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5F, 0x00, 0x00, 0x00, 0x07, 0x00, 0x07, 0x00, 0x14, 0x7F, 0x14, 0x7F, 0x14,
