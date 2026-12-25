@@ -26,6 +26,7 @@ pub struct Save {
     pub raft: bool = false
     pub wick: bool = false
     pub total_ticks: u64 = 0
+    pub quiet: u64 = 0
 }
 
 pub fn Game.to_save(g: Game) -> str {
@@ -55,6 +56,7 @@ pub fn Game.to_save(g: Game) -> str {
         raft: g.raft
         wick: g.wick
         total_ticks: g.total_ticks
+        quiet: g.quiet
     })
 }
 
@@ -78,6 +80,7 @@ pub fn Game.from_save(text: str) -> Option<Game> {
     g.acorns = std.num.min(s.acorns, 9999)
     g.raft = s.raft
     g.wick = s.wick
+    g.quiet = s.quiet % 3
     g.max_hearts = std.num.clamp(s.max_hearts, BASE_HEARTS, MOST_HEARTS)
     let limit = SIZE * TILE * SUB
     if s.x > 0 && s.y > 0 && s.x < limit && s.y < limit && g.can_stand(s.x, s.y) {

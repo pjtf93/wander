@@ -399,7 +399,8 @@ pub fn Screen.draw(mut s: Screen, g: Game) {
         s.text(154, 88, "RELIC", wander.art.ICE)
         s.fill(146, 102, 4, 4, wander.art.LILAC)
         s.text(154, 100, "OTO", wander.art.ICE)
-        s.text(146, 136, "M: BACK", wander.art.STONE)
+        s.text(146, 128, "V: SOUND", wander.art.STONE)
+        s.text(146, 138, "M: BACK", wander.art.STONE)
         return
     }
     let limit = SIZE * TILE

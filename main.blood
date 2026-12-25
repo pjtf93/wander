@@ -35,7 +35,12 @@ priv fn App.key(mut a: App, k: ui.KeyIn, down: bool) {
             's' | 'S' => { a.game.held.down = down }
             'a' | 'A' => { a.game.held.left = down }
             'd' | 'D' => { a.game.held.right = down }
-            'n' | 'N' => { if down && a.game.mode == .Title && a.game.returning { a.game = Game.new(a.fresh) } }
+            'n' | 'N' => { if down && a.game.mode == .Title && a.game.returning {
+                let quiet = a.game.quiet
+                a.game = Game.new(a.fresh)
+                a.game.quiet = quiet
+            } }
+            'v' | 'V' => { if down { a.game.turn_down() } }
             'm' | 'M' => { if down { a.game.toggle_map() } }
             _ => {}
         },
@@ -107,7 +112,7 @@ priv fn keep(home: Option<str>, mut warned: bool, g: Game) needs { std.sys.Fs, s
 }
 
 /// Plays `game`. With no `home`, nothing is saved.
-priv fn play(move game: Game, fresh: u64, home: Option<str>) -> u8 needs { ui.WindowHost, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+priv fn play(move game: Game, fresh: u64, home: Option<str>) -> u8 needs { ui.WindowHost, OpenAl, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sh = ui.Window.open(WIN_W, WIN_H, "Wander", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard { min_w_pt: WIN_W, min_h_pt: WIN_H })
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -122,6 +127,8 @@ priv fn play(move game: Game, fresh: u64, home: Option<str>) -> u8 needs { ui.Wi
     let events = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
     ui.dispatch(mut scene, mut app, .Grab)
 
+    let sound = Sound.open()
+    defer sound.close()
     let last = std.sys.Clock.now()
     let owed: u64 = 0
     loop {
@@ -138,6 +145,8 @@ priv fn play(move game: Game, fresh: u64, home: Option<str>) -> u8 needs { ui.Wi
             // After a stall, drop time instead of racing to catch up.
             owed = std.num.min(owed, FRAME_NS * 4)
             while owed >= FRAME_NS { app.game.step(); owed -= FRAME_NS }
+            sound.follow(app.game)
+            app.game.cues.clear()
             if app.game.save_due { app.game.save_due = false; keep(home, mut warned, app.game) }
             let _ = paint(mut sh, app.game, mut screen, mut pixels)
             scene.invalidate()
@@ -253,7 +262,7 @@ priv fn shots(dir: str, seed: u64) -> u8 needs { ui.WindowHost } {
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
-    provide { ui.WindowHost } {
+    provide { ui.WindowHost, OpenAl } {
         if args.len() >= 2 && args[0] == "--shots" { return shots(args[1], if args.len() > 2 { std.num.parse_u64(args[2]) ?? 7 } else { 7 }) }
         // The story begins in summer.
         let picked = std.sys.Clock.now() / 1000 % 25_000 * 4 + 3

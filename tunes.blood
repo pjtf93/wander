@@ -1,0 +1,155 @@
+/// The score, and the recipe for every effect.
+namespace wander
+
+@derive(Copy, Eq)
+pub enum Tune { Summer, Autumn, Winter, Spring, Fight, Ending }
+
+pub const TUNES: [Tune; 6] = [.Summer, .Autumn, .Winter, .Spring, .Fight, .Ending]
+
+pub const SUMMER_MELODY: str = "E4 - G4 - A4 G4 E4 - D4 - E4 G4 D4 - - . C4 - E4 - G4 E4 D4 - C4 - A3 C4 F4 - - . E4 - G4 - C5 B4 G4 - A4 - G4 F4 A4 - - - G4 - E4 D4 B3 D4 G4 - D4 - - - . . . . C5 - B4 A4 E4 - A4 - B4 - G4 - E4 - - . A4 - C5 A4 F4 - G4 - G4 - E4 - C4 - - . F4 - A4 - D5 C5 A4 - C5 - A4 G4 F4 - - - G4 - A4 B4 D5 - B4 - G4 - - - . . . ."
+const SUMMER_CHORDS: str = "C3 G2 A2m F2 C3 F2 G2 G2 A2m E2m F2 C3 D3m F2 G2 G2"
+const AUTUMN_MELODY: str = "A4 - C5 - B4 A4 E4 - F4 - A4 - C5 - A4 - G4 - E4 G4 C5 - - . B4 - A4 G4 D4 - - . A4 - C5 - E5 D5 C5 - A4 - F4 A4 C5 - - - B4 - G#4 - E4 - G#4 - B4 - - - . . . . C5 - A4 - F4 A4 C5 - D5 - B4 - G4 - - . C5 B4 A4 - E4 - A4 - A4 - - - . . E4 G4 A4 - C5 - F5 E5 C5 - E5 - C5 - G4 - - - E4 - G#4 B4 D5 C5 B4 - E4 - - - . . . ."
+const AUTUMN_CHORDS: str = "A2m F2 C3 G2 A2m F2 E2 E2 F2 G2 A2m A2m F2 C3 E2 E2"
+const WINTER_MELODY: str = "B4 - - - E5 - - - G4 - - - . . E4 - D5 - - - B4 - - - A4 - - - . . . . B4 - - - G5 - F#5 - E5 - - - C5 - - - A4 - C5 - E5 - - - D#5 - - - . . . . E5 - - - G5 - - - F#5 - - - D5 - - - B4 - E5 - G5 - - - E5 - - - . . . . C5 - - - A4 - - - G4 - C5 - E5 - - - D#5 - - - B4 - - - B4 - - - . . . ."
+const WINTER_CHORDS: str = "E2m C3 G2 D3 E2m C3 A2m B2 C3 D3 E2m E2m A2m C3 B2 B2"
+const SPRING_MELODY: str = "G4 B4 D5 - B4 - G4 - E4 G4 C5 - G4 - - . D5 - B4 D5 G5 - D5 - A4 - F#4 A4 D5 - - . E5 - D5 B4 G4 - B4 - C5 - E5 - G5 E5 C5 - D5 - C5 A4 F#4 - A4 - D5 - - - . . . . E5 G5 E5 - C5 - E5 - F#5 - D5 - A4 - - . D5 - B4 - F#4 B4 D5 - E5 - B4 - G4 - - . C5 - E5 G5 E5 - C5 - B4 - D5 - G5 - D5 - C5 - A4 - F#4 - A4 - D5 - - - . . . ."
+const SPRING_CHORDS: str = "G2 C3 G2 D3 E2m C3 D3 D3 C3 D3 B2m E2m C3 G2 D3 D3"
+const FIGHT_MELODY: str = "D5 . D5 F5 . D5 A4 . D5 . F5 A5 G5 F5 D5 . A#4 . D5 F5 . D5 A#4 . A4 . C#5 E5 - - C#5 . G4 . A#4 D5 . A#4 G5 . F5 . D5 A4 - - D5 . E5 . C#5 A4 . C#5 E5 . A5 - G5 - E5 - C#5 -"
+const FIGHT_CHORDS: str = "D2m D2m A#1 A1 G1m D2m A1 A1"
+
+pub fn song(t: Tune) -> wander.synth.Song {
+    match t {
+        .Summer => wander.synth.Song { bpm: 92, melody: SUMMER_MELODY, chords: SUMMER_CHORDS },
+        .Autumn => wander.synth.Song { bpm: 84, melody: AUTUMN_MELODY, chords: AUTUMN_CHORDS },
+        .Winter => wander.synth.Song { bpm: 74, melody: WINTER_MELODY, chords: WINTER_CHORDS, lead: .Triangle, lead_volume: 0.30 },
+        .Spring => wander.synth.Song { bpm: 108, melody: SPRING_MELODY, chords: SPRING_CHORDS },
+        .Fight => wander.synth.Song { bpm: 140, melody: FIGHT_MELODY, chords: FIGHT_CHORDS, lead: .Square, lead_volume: 0.17, driving: true },
+        // The first tune comes back, slower, once the year turns.
+        .Ending => wander.synth.Song { bpm: 72, melody: SUMMER_MELODY, chords: SUMMER_CHORDS, lead: .Triangle, lead_volume: 0.32 },
+    }
+}
+
+/// Something that just happened and can be heard.
+@derive(Copy, Eq)
+pub enum Cue {
+    StepSoft, StepSnow, StepStone, Paddle
+    Flare, Dry, Notice, Doze, Hurt, Fall
+    Hum, Acorn, Relic, Chest, Page, Cursor, Buy, Refuse
+    Wake, Spark, Charge, Tired, Soothe, Calm, Gate
+    TalkMaren, TalkOto, TalkOren, TalkStone
+}
+
+pub const CUES: [Cue; 29] = [
+    .StepSoft, .StepSnow, .StepStone, .Paddle, .Flare, .Dry, .Notice, .Doze, .Hurt, .Fall,
+    .Hum, .Acorn, .Relic, .Chest, .Page, .Cursor, .Buy, .Refuse, .Wake, .Spark, .Charge, .Tired, .Soothe, .Calm, .Gate,
+    .TalkMaren, .TalkOto, .TalkOren, .TalkStone,
+]
+
+/// Notes one after another, `gap` milliseconds apart.
+priv fn run(notes: str, gap: u64, ms: u64, volume: f32, wave: wander.synth.Wave) -> Vec<f32> {
+    let names = notes.split(" ")
+    let mix = wander.synth.silence(gap * names.len() + ms)
+    for i in 0..names.len() {
+        let hz = wander.synth.pitch(wander.synth.note(names[i]))
+        wander.synth.add(mut mix, wander.synth.Tone { at: i * gap, ms, from: hz, to: hz, volume, wave })
+    }
+    mix
+}
+
+priv fn one(t: wander.synth.Tone) -> Vec<f32> {
+    let mix = wander.synth.silence(t.at + t.ms)
+    wander.synth.add(mut mix, t)
+    mix
+}
+
+pub fn effect(c: Cue) -> Vec<i16> {
+    let mix = match c {
+        .StepSoft => one(wander.synth.Tone { ms: 45, from: 1500.0, to: 700.0, volume: 0.10, wave: .Noise, attack: 6 }),
+        .StepSnow => one(wander.synth.Tone { ms: 80, from: 4200.0, to: 2200.0, volume: 0.12, wave: .Noise, attack: 18 }),
+        .StepStone => one(wander.synth.Tone { ms: 35, from: 420.0, to: 260.0, volume: 0.13, wave: .Triangle, attack: 1 }),
+        .Paddle => one(wander.synth.Tone { ms: 330, from: 700.0, to: 2100.0, volume: 0.11, wave: .Noise, attack: 110 }),
+        .Flare => {
+            let m = run("C5 G5 C6 E6", 45, 300, 0.20, .Triangle)
+            wander.synth.add(mut m, wander.synth.Tone { ms: 380, from: 2500.0, to: 8000.0, volume: 0.10, wave: .Noise, attack: 40 })
+            m
+        }
+        .Dry => one(wander.synth.Tone { ms: 50, from: 190.0, to: 150.0, volume: 0.14, wave: .Square, attack: 1 }),
+        .Notice => one(wander.synth.Tone { ms: 340, from: 130.0, to: 260.0, volume: 0.22, wave: .Pulse, attack: 60 }),
+        .Doze => run("G4 E4 C4 G3", 75, 200, 0.18, .Triangle),
+        .Hurt => {
+            let m = one(wander.synth.Tone { ms: 230, from: 420.0, to: 110.0, volume: 0.28, wave: .Square, attack: 1 })
+            wander.synth.add(mut m, wander.synth.Tone { ms: 110, from: 3000.0, to: 900.0, volume: 0.16, wave: .Noise, attack: 1 })
+            m
+        }
+        .Fall => run("A4 F4 D4 A3 F3 D3", 130, 420, 0.24, .Triangle),
+        .Hum => {
+            let m = wander.synth.silence(1700)
+            for n in [45i64, 52, 57, 64] {
+                let hz = wander.synth.pitch(n)
+                wander.synth.add(mut m, wander.synth.Tone { ms: 1700, from: hz, to: hz * 1.006, volume: 0.15, attack: 500 })
+            }
+            m
+        }
+        .Acorn => run("E5 B5", 60, 150, 0.20, .Pulse),
+        .Relic => run("C4 E4 G4 C5 E5 G5 C6", 90, 520, 0.22, .Pulse),
+        .Chest => run("G3 C4 E4 G4 B4 D5", 70, 380, 0.22, .Triangle),
+        .Page => one(wander.synth.Tone { ms: 70, from: 3600.0, to: 5200.0, volume: 0.07, wave: .Noise, attack: 20 }),
+        .Cursor => one(wander.synth.Tone { ms: 45, from: 660.0, to: 660.0, volume: 0.13, wave: .Pulse, attack: 1 }),
+        .Buy => run("G4 C5 E5", 70, 240, 0.20, .Pulse),
+        .Refuse => run("D#3 D3", 110, 170, 0.20, .Square),
+        .Wake => {
+            let m = run("D3 A3 D4 F4", 110, 700, 0.24, .Pulse)
+            wander.synth.add(mut m, wander.synth.Tone { ms: 900, from: 60.0, to: 110.0, volume: 0.30, attack: 300 })
+            m
+        }
+        .Spark => one(wander.synth.Tone { ms: 150, from: 1250.0, to: 420.0, volume: 0.15, wave: .Pulse, attack: 1 }),
+        .Charge => one(wander.synth.Tone { ms: 420, from: 90.0, to: 520.0, volume: 0.20, wave: .Square, attack: 120 }),
+        .Tired => run("E5 C5 A4", 120, 260, 0.18, .Triangle),
+        .Soothe => run("A4 C5 E5 A5", 70, 400, 0.24, .Triangle),
+        .Calm => run("F4 A4 C5 F5 A5 C6", 110, 800, 0.24, .Triangle),
+        .Gate => run("C3 G3 C4 E4 G4 C5 E5 G5", 150, 1300, 0.20, .Triangle),
+        .TalkMaren => one(wander.synth.Tone { ms: 42, from: 500.0, to: 540.0, volume: 0.10, wave: .Pulse, attack: 3 }),
+        .TalkOto => one(wander.synth.Tone { ms: 46, from: 215.0, to: 200.0, volume: 0.13, wave: .Pulse, attack: 3 }),
+        .TalkOren => one(wander.synth.Tone { ms: 46, from: 330.0, to: 320.0, volume: 0.13, attack: 3 }),
+        .TalkStone => one(wander.synth.Tone { ms: 90, from: 165.0, to: 160.0, volume: 0.15, attack: 20 }),
+    }
+    wander.synth.finish(mix)
+}
+
+/// Remembers a sound for the window to play. The same one twice in a frame is one sound.
+pub fn Game.cue(mut g: Game, c: Cue) {
+    if g.cues.len() < 16 && !g.cues.contains(c) { g.cues.push(c) }
+}
+
+/// The music that suits this moment.
+pub fn Game.tune(g: Game) -> Tune {
+    if g.mode == .Ending { return .Ending }
+    if g.guardian is .Some(_) { return .Fight }
+    match g.world.season() { .Summer => .Summer, .Autumn => .Autumn, .Winter => .Winter, .Spring => .Spring }
+}
+
+/// Footsteps by ground, or the paddle.
+pub fn Game.footfall(mut g: Game) {
+    if g.afloat() {
+        if g.play_ticks % 44 == 0 { g.cue(.Paddle) }
+        return
+    }
+    if g.play_ticks % 14 != 0 { return }
+    let t = g.tile()
+    let winter = g.world.season() == .Winter
+    match g.world.ground_at(t.x, t.y) {
+        .Ruin | .Rock | .Shallow => g.cue(.StepStone),
+        .Snow => g.cue(.StepSnow),
+        .Grass | .Forest => g.cue(if winter { Cue.StepSnow } else { Cue.StepSoft }),
+        _ => g.cue(.StepSoft),
+    }
+}
+
+/// A small voice for every few letters written out.
+pub fn Game.murmur(mut g: Game) {
+    let line = g.pages[g.page]
+    let i = g.page_age
+    if i >= line.text.len() || i % 4 != 0 || line.text.byte(i) == ' ' { return }
+    let c: Cue = match line.who { .Maren => .TalkMaren, .Oto => .TalkOto, .Oren => .TalkOren, _ => .TalkStone }
+    g.cue(c)
+}

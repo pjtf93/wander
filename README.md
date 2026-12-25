@@ -26,9 +26,11 @@ in spring, four islands later; after that you can keep wandering. In winter you 
 | M | island map (pauses), or leave the shop |
 | Space / Enter | talk, buy, raise the lantern, start |
 | N | new game, on the title screen |
+| V | music and sounds, sounds only, or silence |
 | Esc | quit |
 
 `world.blood` makes the island, `game.blood`, `husks.blood`, `guardians.blood` and `trade.blood` hold the rules, `story.blood`
 has every line of dialogue, `save.blood` reads and writes the save file, `render.blood`, `figures.blood`,
 `seasons.blood` and `art.blood` draw, and `main.blood` runs the window. `./wander --shots DIR [SEED]` saves the main screens as PNGs into an
-existing folder. Tests: `blood test`.
+existing folder. `synth.blood` turns arithmetic into sound, `tunes.blood` holds the music and
+effects, and `speaker.blood` plays them through OpenAL. Tests: `blood test`.

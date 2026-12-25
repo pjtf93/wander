@@ -79,6 +79,10 @@ pub struct Game {
     pub returning: bool = false
     /// Set when something happened that is worth saving; the window clears it.
     pub save_due: bool = false
+    /// Sounds since the last frame; the window plays and clears them.
+    pub cues: Vec<Cue> = []
+    /// 0 plays everything, 1 only effects, 2 nothing.
+    pub quiet: u64 = 0
 }
 
 pub const RELIC_NAMES: [str; 5] = ["THE SUN SEAL", "THE MOON HOOK", "THE FIRST SEED", "THE TIDE BELL", "THE LAST EMBER"]
@@ -169,6 +173,7 @@ priv fn Game.walk(mut g: Game) {
     // Each axis on its own, so walls are slid along rather than stuck to.
     if g.can_stand(g.x + dx * speed, g.y) { g.x += dx * speed }
     if g.can_stand(g.x, g.y + dy * speed) { g.y += dy * speed }
+    g.footfall()
     g.reveal()
 }
 
@@ -255,6 +260,7 @@ priv fn Game.touch(mut g: Game) {
     for i in 0..g.world.relics.len() {
         if g.found[i] || !g.calm[i] || g.world.relics[i] != t { continue }
         g.found[i] = true
+        g.cue(.Relic)
         g.news = true
         g.save_due = true
         g.welcome_oren()
@@ -281,6 +287,7 @@ priv fn Game.touch(mut g: Game) {
         g.heard[i] = true
         g.save_due = true
         if part is .Some(line) {
+            g.cue(.Hum)
             g.open_talk(.Stone, [line.clone()], .Play)
             return
         }
@@ -297,7 +304,10 @@ priv fn Game.touch(mut g: Game) {
 
 pub fn Game.step(mut g: Game) {
     g.ticks += 1
-    if g.mode == .Talk { g.page_age += 1 }
+    if g.mode == .Talk {
+        g.murmur()
+        g.page_age += 1
+    }
     if g.mode != .Play { return }
     g.play_ticks += 1
     g.total_ticks += 1
@@ -345,9 +355,11 @@ pub fn Game.confirm(mut g: Game) {
             } else if g.page + 1 < g.pages.len() {
                 g.page += 1
                 g.page_age = 0
+                g.cue(.Page)
             } else {
                 g.mode = g.after_talk
                 g.ended_at = g.ticks
+                if g.mode is .Won | .Ending { g.cue(.Gate) }
             }
         }
         .Shop => g.buy(),
@@ -357,6 +369,7 @@ pub fn Game.confirm(mut g: Game) {
             let next = Game.new(g.world.seed + 1)
             next.chapter = g.chapter + 1
             next.acorns = g.acorns
+            next.quiet = g.quiet
             next.total_ticks = g.total_ticks
             next.raft = g.raft
             next.wick = g.wick
@@ -387,6 +400,14 @@ pub fn Game.confirm(mut g: Game) {
 /// Turns every remaining page of a conversation.
 pub fn Game.skip_talk(mut g: Game) { while g.mode == .Talk { g.confirm() } }
 
+/// Everything, then effects only, then silence, then everything again.
+pub fn Game.turn_down(mut g: Game) {
+    g.quiet = (g.quiet + 1) % 3
+    g.save_due = true
+    g.say(match g.quiet { 0 => "MUSIC AND SOUNDS ON.", 1 => "MUSIC OFF.", _ => "ALL SOUND OFF." })
+}
+
 pub fn Game.toggle_map(mut g: Game) {
+    if g.mode is .Play | .Map { g.cue(.Page) }
     if g.mode == .Play { g.mode = .Map } else if g.mode is .Map | .Shop { g.mode = .Play }
 }

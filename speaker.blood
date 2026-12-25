@@ -1,0 +1,126 @@
+/// Plays cues and music through OpenAL, which macOS has built in. Without a sound device it stays silent.
+namespace wander
+
+pub extern service OpenAl {
+    fn open_device(name: u64) -> u64 = "alcOpenDevice"
+    fn create_context(device: u64, attributes: u64) -> u64 = "alcCreateContext"
+    fn make_current(context: u64) -> u8 = "alcMakeContextCurrent"
+    fn destroy_context(context: u64) = "alcDestroyContext"
+    fn close_device(device: u64) -> u8 = "alcCloseDevice"
+    fn gen_buffers(n: i32, @ptr mut ids: [u32]) = "alGenBuffers"
+    fn gen_sources(n: i32, @ptr mut ids: [u32]) = "alGenSources"
+    fn buffer_data(buffer: u32, format: i32, @ptr data: [i16], bytes: i32, rate: i32) = "alBufferData"
+    fn source_i(source: u32, param: i32, value: i32) = "alSourcei"
+    fn source_f(source: u32, param: i32, value: f32) = "alSourcef"
+    fn listener_f(param: i32, value: f32) = "alListenerf"
+    fn play(source: u32) = "alSourcePlay"
+    fn stop(source: u32) = "alSourceStop"
+    fn get_source_i(source: u32, param: i32, @ptr mut value: [i32]) = "alGetSourcei"
+    fn error() -> i32 = "alGetError"
+}
+
+const AL_LOOPING: i32 = 0x1007
+const AL_BUFFER: i32 = 0x1009
+const AL_GAIN: i32 = 0x100A
+const AL_SOURCE_STATE: i32 = 0x1010
+const AL_PLAYING: i32 = 0x1012
+const AL_FORMAT_MONO16: i32 = 0x1101
+const VOICES: u64 = 10
+const MUSIC_VOLUME: f32 = 0.42
+
+pub struct Sound {
+    /// OpenAL handles; zero while closed.
+    device: u64 = 0
+    context: u64 = 0
+    effects: Vec<u32> = []
+    songs: Vec<u32> = []
+    voices: Vec<u32> = []
+    next: u64 = 0
+    music: u32 = 0
+    playing: Option<Tune> = .None
+    volume: f32 = 0.0
+}
+
+pub fn Sound.is_open(s: Sound) -> bool { s.context != 0 }
+
+priv fn upload(pcm: Vec<i16>) -> u32 needs { OpenAl } {
+    let id: [u32; 1] = [0]
+    OpenAl.gen_buffers(1, mut id)
+    OpenAl.buffer_data(id[0], AL_FORMAT_MONO16, pcm.view_of(), (pcm.len() * 2).to_i32(), wander.synth.RATE.to_i32())
+    id[0]
+}
+
+priv fn source() -> u32 needs { OpenAl } {
+    let id: [u32; 1] = [0]
+    OpenAl.gen_sources(1, mut id)
+    id[0]
+}
+
+/// Opens the default device and prepares every sound.
+pub fn Sound.open() -> Sound needs { OpenAl } {
+    let s = Sound {}
+    s.device = OpenAl.open_device(0)
+    if s.device == 0 { return s }
+    s.context = OpenAl.create_context(s.device, 0)
+    if s.context == 0 || OpenAl.make_current(s.context) == 0 {
+        s.context = 0
+        return s
+    }
+    for c in CUES { s.effects.push(upload(effect(c))) }
+    for t in TUNES { s.songs.push(upload(wander.synth.play(song(t)))) }
+    for _ in 0..VOICES { s.voices.push(source()) }
+    s.music = source()
+    OpenAl.source_i(s.music, AL_LOOPING, 1)
+    s
+}
+
+pub fn Sound.close(mut s: Sound) needs { OpenAl } {
+    if s.context != 0 {
+        OpenAl.stop(s.music)
+        let _ = OpenAl.make_current(0)
+        OpenAl.destroy_context(s.context)
+        s.context = 0
+    }
+    if s.device != 0 { let _ = OpenAl.close_device(s.device) }
+    s.device = 0
+}
+
+priv fn place(all: [Tune], t: Tune) -> u64 {
+    for i in 0..all.len() { if all[i] == t { return i } }
+    0
+}
+
+/// Starts this frame's cues and eases the music towards the wanted tune. Call once per frame.
+pub fn Sound.follow(mut s: Sound, g: Game) needs { OpenAl } {
+    if !s.is_open() { return }
+    OpenAl.listener_f(AL_GAIN, if g.quiet < 2 { 1.0 } else { 0.0 })
+    for c in g.cues {
+        for i in 0..CUES.len() {
+            if CUES[i] != c { continue }
+            let v = s.voices[s.next]
+            s.next = (s.next + 1) % VOICES
+            OpenAl.stop(v)
+            OpenAl.source_i(v, AL_BUFFER, s.effects[i].to_i32())
+            OpenAl.play(v)
+        }
+    }
+    let want = g.tune()
+    let same = s.playing == .Some(want)
+    let goal: f32 = if !same || g.quiet > 0 { 0.0 } else if g.mode is .Talk | .Map | .Shop { MUSIC_VOLUME * 0.55 } else { MUSIC_VOLUME }
+    // Leaves quickly, arrives gently.
+    if s.volume > goal { s.volume = std.f32.max(s.volume - 0.012, goal) } else { s.volume = std.f32.min(s.volume + 0.004, goal) }
+    if !same && s.volume <= 0.0 {
+        OpenAl.stop(s.music)
+        OpenAl.source_i(s.music, AL_BUFFER, s.songs[place(TUNES, want)].to_i32())
+        OpenAl.play(s.music)
+        s.playing = .Some(want)
+    }
+    OpenAl.source_f(s.music, AL_GAIN, s.volume)
+}
+
+/// Whether the music source is running; used to check a real device.
+pub fn Sound.is_playing(s: Sound) -> bool needs { OpenAl } {
+    let state: [i32; 1] = [0]
+    if s.is_open() { OpenAl.get_source_i(s.music, AL_SOURCE_STATE, mut state) }
+    state[0] == AL_PLAYING
+}

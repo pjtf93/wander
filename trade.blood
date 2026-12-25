@@ -127,11 +127,13 @@ pub fn Game.gather(mut g: Game) {
         g.taken[i] = true
         if g.acorns == 0 && !g.raft { g.say("AN ACORN! OTO THE TRADER LIKES THESE.") }
         g.acorns += 1
+        g.cue(.Acorn)
     }
     for i in 0..g.world.islets.len() {
         if g.opened[i] || distance2(g.world.islets[i], t) > 2 { continue }
         let part = diary(g.chapter, g.opened_count())
         g.opened[i] = true
+        g.cue(.Chest)
         g.acorns += CHEST_ACORNS
         g.save_due = true
         g.say("EIGHT ACORNS UNDER THE PAPER, TOO.")
@@ -175,12 +177,13 @@ pub fn Game.choose(mut g: Game, down: bool) {
     let n = WARES + 1
     g.cursor = if down { (g.cursor + 1) % n } else { (g.cursor + n - 1) % n }
     g.shop_note = ""
+    g.cue(.Cursor)
 }
 
 pub fn Game.buy(mut g: Game) {
     let ware = g.cursor
     if ware >= WARES { g.mode = .Play; return }
-    if g.refusal(ware) is .Some(why) { g.shop_note = why.clone(); return }
+    if g.refusal(ware) is .Some(why) { g.shop_note = why.clone(); g.cue(.Refuse); return }
     match ware {
         0 => { g.raft = true; g.shop_note = "SHE FLOATS. MOSTLY." }
         1 => { g.max_hearts += 1; g.hearts = g.max_hearts; g.shop_note = "WEAR IT CLOSE." }
@@ -195,5 +198,6 @@ pub fn Game.buy(mut g: Game) {
         }
     }
     g.acorns -= price(ware)
+    g.cue(.Buy)
     g.save_due = true
 }

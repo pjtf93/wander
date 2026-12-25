@@ -1,0 +1,105 @@
+namespace wander.sound_tests
+
+test "every tune is whole bars of real notes" {
+    for t in wander.TUNES {
+        let s = wander.song(t)
+        let steps = s.melody.split(" ")
+        assert steps.len() == s.chords.split(" ").len() * 8
+        for n in steps { assert n == "-" || n == "." || wander.synth.note(n) > 0 }
+        for c in s.chords.split(" ") {
+            let root = if c.ends_with("m") { c[0..c.len() - 1] } else { c[0..c.len()] }
+            assert wander.synth.note(root) > 0
+        }
+    }
+}
+
+test "pitches are in tune" {
+    assert wander.synth.note("A4") == 69 && wander.synth.note("C4") == 60 && wander.synth.note("F#5") == 78
+    let a = wander.synth.pitch(57)
+    assert a > 219.9 && a < 220.1
+}
+
+/// The loudest sample.
+priv fn peak(pcm: Vec<i16>) -> i64 {
+    let top: i64 = 0
+    for v in pcm {
+        let n = v.to_i64()
+        top = std.num.max(top, if n < 0 { -n } else { n })
+    }
+    top
+}
+
+test "every sound is audible and none is distorted" {
+    for c in wander.CUES {
+        let p = peak(wander.effect(c))
+        assert p > 900
+        assert p < 32000
+    }
+    for t in wander.TUNES {
+        let p = peak(wander.synth.play(wander.song(t)))
+        assert p > 6000
+        assert p < 32000
+    }
+}
+
+test "effects fade out instead of clicking" {
+    for c in wander.CUES {
+        let pcm = wander.effect(c)
+        let end = pcm[pcm.len() - 1].to_i64()
+        assert end < 700 && end > -700
+    }
+}
+
+priv fn started() -> wander.Game {
+    let g = wander.Game.new(7)
+    g.confirm()
+    g.skip_talk()
+    g.husks = []
+    g.cues.clear()
+    g
+}
+
+test "the game says what can be heard" {
+    let g = started()
+    g.flare()
+    assert g.cues.contains(.Flare)
+    g.flare()
+    assert g.cues.contains(.Dry)
+    g.cues.clear()
+    g.held = wander.Held { down: true }
+    for _ in 0..30 { g.step() }
+    assert g.cues.contains(.StepStone)
+    g.held = wander.Held {}
+    g.cues.clear()
+    let (x, y) = wander.center(g.world.acorns[0])
+    g.x = x
+    g.y = y
+    g.step()
+    assert g.cues.contains(.Acorn)
+    g.hurt(1000, 0)
+    assert g.cues.contains(.Hurt)
+}
+
+test "music follows the season, the fight and the ending" {
+    let g = started()
+    assert g.tune() == .Summer
+    let (x, y) = wander.center(g.world.relics[0])
+    g.x = x
+    g.y = y
+    g.step()
+    assert g.tune() == .Fight && g.cues.contains(.Wake)
+    g.mode = .Ending
+    assert g.tune() == .Ending
+    assert wander.Game.new(9).tune() == .Winter
+}
+
+test "the volume setting cycles and is saved" {
+    let g = started()
+    g.turn_down()
+    assert g.quiet == 1
+    let .Some(b) = wander.Game.from_save(g.to_save()) else { assert false; return }
+    assert b.quiet == 1
+    g.turn_down()
+    g.turn_down()
+    assert g.quiet == 0
+}

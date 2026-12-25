@@ -1,0 +1,147 @@
+/// Sound from arithmetic: short effects and looping tunes as 16-bit samples. Pure; nothing is played here.
+namespace wander.synth
+
+pub const RATE: u64 = 22050
+
+@derive(Copy, Eq)
+pub enum Wave { Pulse, Square, Triangle, Noise }
+
+/// One gliding tone added to a buffer. Times in milliseconds, volume 0 to 1.
+@derive(Copy)
+pub struct Tone {
+    pub at: u64 = 0
+    pub ms: u64
+    pub from: f32
+    pub to: f32
+    pub volume: f32
+    pub wave: Wave = .Triangle
+    /// Milliseconds to reach full volume; after that it fades to nothing.
+    pub attack: u64 = 4
+}
+
+priv fn shape(w: Wave, phase: f32, noise: f32) -> f32 {
+    match w {
+        .Pulse => if phase < 0.25 { 0.75 } else { -0.25 },
+        .Square => if phase < 0.5 { 0.6 } else { -0.6 },
+        .Triangle => if phase < 0.5 { phase * 4.0 - 1.0 } else { 3.0 - phase * 4.0 },
+        .Noise => noise,
+    }
+}
+
+/// Mixes `t` into `out`, wrapping past the end so loops have no seam.
+pub fn add(mut out: Vec<f32>, t: Tone) {
+    let n = t.ms * RATE / 1000
+    let size = out.len()
+    if n == 0 || size == 0 { return }
+    let start = t.at * RATE / 1000
+    let rise = std.num.max(t.attack * RATE / 1000, 1)
+    let phase: f32 = 0.0
+    let held: f32 = 0.0
+    let seed: u64 = 1 + t.at
+    let rate = RATE.to_f32()
+    for i in 0..n {
+        let along = i.to_f32() / n.to_f32()
+        let hz = t.from + (t.to - t.from) * along
+        phase += hz / rate
+        if phase >= 1.0 {
+            phase -= 1.0
+            // Noise draws a new level each cycle, so its pitch can be steered too.
+            seed = wander.hash(seed.to_i64() % 65536, 1, 77)
+            held = (seed % 2048).to_f32() / 1024.0 - 1.0
+        }
+        let up = if i < rise { i.to_f32() / rise.to_f32() } else { 1.0 }
+        let down = 1.0 - along
+        out[(start + i) % size] += shape(t.wave, phase, held) * t.volume * up * down * down
+    }
+}
+
+pub fn silence(ms: u64) -> Vec<f32> { [0.0f32 for _ in 0..ms * RATE / 1000] }
+
+/// Clamps to 16-bit samples.
+pub fn finish(mix: Vec<f32>) -> Vec<i16> {
+    let out: Vec<i16> = Vec.with_capacity(mix.len())
+    for v in mix { out.push((std.f32.clamp(v, -1.0, 1.0) * 32000.0).to_i16()) }
+    out
+}
+
+/// Frequency of a MIDI note; 69 is the A above middle C.
+pub fn pitch(note: i64) -> f32 {
+    let hz: f32 = 440.0
+    let n = note - 69
+    while n > 0 { hz *= 1.0594631; n -= 1 }
+    while n < 0 { hz /= 1.0594631; n += 1 }
+    hz
+}
+
+/// Reads a note such as `C4`, `F#5`; 0 for anything else.
+pub fn note(name: str) -> i64 {
+    if name.len() < 2 { return 0 }
+    let base: i64 = match name.byte(0) { 'C' => 0, 'D' => 2, 'E' => 4, 'F' => 5, 'G' => 7, 'A' => 9, 'B' => 11, _ => return 0 }
+    let sharp = name.byte(1) == '#'
+    let octave = name.byte(name.len() - 1)
+    if octave < '0' || octave > '9' { return 0 }
+    base + (if sharp { 1i64 } else { 0 }) + ((octave - '0').to_i64() + 1) * 12
+}
+
+/// A tune: a melody of eighth notes (`-` holds, `.` rests), and one chord per bar.
+pub struct Song {
+    pub bpm: u64
+    pub melody: str
+    pub chords: str
+    pub lead: Wave = .Pulse
+    pub lead_volume: f32 = 0.20
+    /// Fast tunes get a driving bass and drums; the others a slow broken chord.
+    pub driving: bool = false
+}
+
+/// Three notes of a chord named like `C3` or `A2m`.
+priv fn chord(name: str) -> [i64; 3] {
+    let minor = name.ends_with("m")
+    let root = note(if minor { name[0..name.len() - 1] } else { name })
+    [root, root + (if minor { 3i64 } else { 4 }), root + 7]
+}
+
+pub fn play(song: Song) -> Vec<i16> {
+    let step = 30_000 / song.bpm
+    let steps = song.melody.split(" ")
+    let mix = silence(step * steps.len())
+    for i in 0..steps.len() {
+        let n = note(steps[i])
+        if n == 0 { continue }
+        let long: u64 = 1
+        while i + long < steps.len() && steps[i + long] == "-" { long += 1 }
+        let hz = pitch(n)
+        add(mut mix, Tone { at: i * step, ms: long * step + step, from: hz, to: hz, volume: song.lead_volume, wave: song.lead, attack: 8 })
+    }
+    let bars = song.chords.split(" ")
+    for b in 0..bars.len() {
+        let c = chord(bars[b])
+        let at = b * step * 8
+        if song.driving {
+            for k in 0u64..8 {
+                let hz = pitch(c[0] + (if k % 4 == 3 { 12i64 } else { 0 }))
+                add(mut mix, Tone { at: at + k * step, ms: step, from: hz, to: hz, volume: 0.22, wave: .Square })
+                add(mut mix, Tone { at: at + k * step, ms: 40, from: 9000.0, to: 7000.0, volume: 0.05, wave: .Noise, attack: 1 })
+            }
+            for k in 0u64..4 {
+                add(mut mix, Tone { at: at + k * 2 * step, ms: 110, from: 150.0, to: 45.0, volume: 0.42, attack: 1 })
+            }
+        } else {
+            let hz = pitch(c[0])
+            add(mut mix, Tone { at, ms: step * 8, from: hz, to: hz, volume: 0.26, attack: 20 })
+            let order: [u64; 8] = [0, 1, 2, 1, 0, 1, 2, 1]
+            for k in 0u64..8 {
+                let up = pitch(c[order[k]] + 12)
+                add(mut mix, Tone { at: at + k * step, ms: step * 2, from: up, to: up, volume: 0.09, attack: 6 })
+            }
+        }
+    }
+    finish(echo(mix, step * 3))
+}
+
+/// Two fading repeats, wrapping round the loop.
+priv fn echo(mix: Vec<f32>, ms: u64) -> Vec<f32> {
+    let n = mix.len()
+    let d = ms * RATE / 1000 % n
+    [mix[i] + mix[(i + n - d) % n] * 0.28 + mix[(i + 2 * n - 2 * d) % n] * 0.12 for i in 0..n]
+}

@@ -58,14 +58,20 @@ pub fn Game.step_husks(mut g: Game) {
         let ay = g.y - h.y
         let d2 = ax * ax + ay * ay
         let reach = FLARE_REACH * SUB
-        if lit && d2 < reach * reach { h.asleep = NAP; h.chasing = false }
+        if lit && d2 < reach * reach {
+            if h.asleep == 0 { g.cue(.Doze) }
+            h.asleep = NAP
+            h.chasing = false
+        }
         if h.asleep > 0 {
             h.asleep -= 1
             g.husks[i] = h
             continue
         }
         let range = if h.chasing { FORGET } else { NOTICE }
+        let was = h.chasing
         h.chasing = !hidden && d2 < range * range
+        if h.chasing && !was { g.cue(.Notice) }
         if h.chasing {
             // Slower than a walking hero, so running away always works.
             let speed: i64 = if sign(ax) != 0 && sign(ay) != 0 { 9 } else { 13 }
@@ -91,6 +97,7 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
     g.safe = UNHURT
     if g.hearts > 1 {
         g.hearts -= 1
+        g.cue(.Hurt)
         for _ in 0..10 {
             let px = g.x + sign(ax) * 20
             let py = g.y + sign(ay) * 20
@@ -100,6 +107,7 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
         g.reveal()
         return
     }
+    g.cue(.Fall)
     let (x, y) = center(g.world.spawn)
     g.x = x
     g.y = y
@@ -114,6 +122,10 @@ pub fn Game.hurt(mut g: Game, ax: i64, ay: i64) {
 }
 
 /// Raises the lantern, unless it is still resting from the last time.
-pub fn Game.flare(mut g: Game) { if g.flare_wait == 0 { g.flare_wait = g.lantern_rest() } }
+pub fn Game.flare(mut g: Game) {
+    if g.flare_wait > 0 { g.cue(.Dry); return }
+    g.flare_wait = g.lantern_rest()
+    g.cue(.Flare)
+}
 
 pub fn Game.flaring(g: Game) -> bool { g.flare_wait > g.lantern_rest() - FLARE_TICKS }

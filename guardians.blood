@@ -47,6 +47,7 @@ pub fn wave(turn: u64) -> i64 {
 priv fn attack_length(which: u64) -> u64 { match which { 0 => 190, 1 => 160, 2 => 150, 3 => 135, _ => 150 } }
 
 priv fn Game.throw(mut g: Game, x: i64, y: i64, turn: u64) {
+    g.cue(.Spark)
     g.motes.push(Mote { x, y, dx: wave(turn + 64) * 19 / 64, dy: wave(turn) * 19 / 64, left: 85 })
 }
 
@@ -98,6 +99,7 @@ priv fn Game.attack(mut g: Game, mut b: Guardian, cx: i64, cy: i64) {
             // Ember: winds up, then charges where you were.
             let beat = t % 50
             if beat == 16 {
+                g.cue(.Charge)
                 let turn = g.aim(b.x, b.y)
                 b.vx = wave(turn + 64) * 40 / 64
                 b.vy = wave(turn) * 40 / 64
@@ -135,6 +137,7 @@ priv fn Game.wake_guardian(mut g: Game) {
         if g.found[i] || g.calm[i] || distance2(t, g.world.relics[i]) > WAKE_TILES * WAKE_TILES { continue }
         let (x, y) = center(g.world.relics[i])
         g.guardian = .Some(Guardian { which: i, x, y: y - 20 * SUB, calmed: g.soothed[i] })
+        g.cue(.Wake)
         let name = GUARDIAN_NAMES[i % 5]
         g.say("THE $name GUARDIAN WAKES!")
         return
@@ -167,7 +170,7 @@ pub fn Game.step_guardian(mut g: Game) {
             g.attack(mut b, cx, cy)
             if g.safe == 0 && ax * ax < 176 * 176 && ay * ay < 160 * 160 { g.hurt(ax, ay) }
             if g.mode != .Play { return }
-            if b.age > attack_length(b.which) { b.mood = .Tired; b.age = 0 }
+            if b.age > attack_length(b.which) { b.mood = .Tired; b.age = 0; g.cue(.Tired) }
         }
         .Tired => {
             let reach = (FLARE_REACH + 8) * SUB
@@ -178,6 +181,7 @@ pub fn Game.step_guardian(mut g: Game) {
                 g.hearts = std.num.min(g.hearts + 1, g.max_hearts)
                 b.age = 0
                 b.mood = .Reeling
+                g.cue(if b.calmed >= CALMING { Cue.Calm } else { Cue.Soothe })
                 if b.calmed >= CALMING {
                     g.calm[b.which] = true
                     g.guardian = .None
