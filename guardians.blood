@@ -167,7 +167,15 @@ priv fn Game.lands(mut g: Game, m: Mote) -> bool {
         let ay = b.y - 10 * SUB - m.y
         if ax * ax < 192 * 192 && ay * ay < 208 * 208 {
             // Its own sparks wear it out; a pebble only annoys it.
-            if !m.pebble && b.mood == .Attack { b.age += 40; g.guardian = .Some(b); g.cue(.Hit); g.shake = 5 } else { g.jar() }
+            if !m.pebble && b.mood == .Attack {
+                let worn = b
+                worn.age += 40
+                g.guardian = .Some(worn)
+                g.cue(.Hit)
+                g.shake = 5
+            } else {
+                g.jar()
+            }
             return true
         }
     }
